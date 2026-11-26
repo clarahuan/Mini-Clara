@@ -21,6 +21,7 @@ app.whenReady().then(async()=>{
     await pet.webContents.executeJavaScript(`window.clara.call('drag-end')`);
     const placed=await call('get'),actual=pet.getBounds();assert.ok(Math.abs(actual.x-target.x)<=1);assert.ok(Math.abs(actual.y-target.y)<=1);
     const c=placed.petLayout.character,q=placed.petLayout.bubble;
+    assert.ok(q.x>=0&&q.x+q.width<=actual.width,'边缘气泡不能被本地窗口裁切');
     assert.equal(q.placement,desired.y<0?'below':'above');
     assert.equal(q.placement==='above'?c.y-q.y-q.height:q.y-c.y-c.height,8);
   }

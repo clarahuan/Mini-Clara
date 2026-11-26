@@ -2,7 +2,9 @@ const BUBBLE_HEIGHT = 112, GAP = 8, RESERVE = BUBBLE_HEIGHT + GAP + 8;
 function createPetLayout(g, visibleHeight) {
   const scale = visibleHeight / g.visibleHeight;
   const imageWidth = g.width * scale, imageHeight = g.height * scale;
-  const width = Math.max(300, Math.ceil(imageWidth) + 16);
+  // Reserve room on both sides: a screen-edge bubble must also remain inside
+  // the native viewport when transparent margins extend beyond the screen.
+  const width = Math.max(560, Math.ceil(imageWidth) + 2*RESERVE);
   const image = { x: (width-imageWidth)/2, y: RESERVE-g.top*scale, width:imageWidth, height:imageHeight };
   const character = { x:image.x+g.left*scale, y:RESERVE, width:((g.right??g.width-1)-g.left+1)*scale, height:visibleHeight };
   return { width, height:Math.ceil(Math.max(image.y+image.height,character.y+character.height)+RESERVE),image,character };

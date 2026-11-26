@@ -17,5 +17,5 @@ test('气泡与人物保持固定间距，顶部自动放到人物下方',()=>{
 });
 test('多屏负坐标和边缘气泡保持在工作区',()=>{
  const area={x:-1920,y:-200,width:1920,height:1080},l=createPetLayout(g,280);
- for(const point of [{x:-9999,y:-9999},{x:9999,y:9999}]){const p=constrainPosition(point,area,l.character),b=positionBubble(l,p,area);assert.ok(p.x+b.x>=area.x+3);assert.ok(p.x+b.x+b.width<=area.x+area.width-3);}
+ for(const point of [{x:-9999,y:-9999},{x:9999,y:9999}]){const p=constrainPosition(point,area,l.character),b=positionBubble(l,p,area);assert.ok(p.x+b.x>=area.x+3);assert.ok(p.x+b.x+b.width<=area.x+area.width-3);assert.ok(b.x>=0);assert.ok(b.x+b.width<=l.width);}
 });
