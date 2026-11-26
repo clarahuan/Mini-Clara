@@ -1,9 +1,9 @@
 // Build a native Windows region from the rendered Alpha mask, in logical pixels.
 // A small margin accommodates the 2px idle motion and antialiased edges.
-function buildShape({ bitmap, width, height, visibleHeight }, bounds, petHeight, bubble) {
+function buildShape({ bitmap, width, height, visibleHeight }, bounds, petHeight, bubble, layout) {
   const scale = petHeight / visibleHeight;
-  const ix = (bounds.width - width * scale) / 2;
-  const iy = bounds.height - 8 - height * scale;
+  const ix = layout?.image.x ?? (bounds.width - width * scale) / 2;
+  const iy = layout?.image.y ?? bounds.height - 8 - height * scale;
   const rects = [], previous = new Map();
   const pixel = (x, y) => {
     const px = Math.floor((x - ix) / scale), py = Math.floor((y - iy) / scale);
@@ -24,7 +24,7 @@ function buildShape({ bitmap, width, height, visibleHeight }, bounds, petHeight,
     }
     previous.clear();for (const [key,r] of next) previous.set(key,r);
   }
-  if (bubble) rects.push({x:14,y:4,width:272,height:120});
+  if (bubble) {const r=layout?.bubble??{x:18,y:8,width:264,height:112};rects.push({x:Math.floor(r.x)-3,y:Math.floor(r.y)-3,width:Math.ceil(r.width)+6,height:Math.ceil(r.height)+6});}
   // Empty shapes would restore a rectangular window, so never pass [].
   return rects.length ? rects : [{x:0,y:0,width:1,height:1}];
 }

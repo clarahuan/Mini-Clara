@@ -5,31 +5,35 @@ const { Store } = require('./store');
 const { Timer } = require('./timer');
 const { characterState } = require('./character-state');
 const { buildShape } = require('./window-shape');
+const {createPetLayout,constrainPosition,positionBubble}=require('./pet-layout');
 app.setName('Mini Clara');
 if (process.env.CLARA_DATA_DIR) app.setPath('userData', process.env.CLARA_DATA_DIR);
 let pet, panel, tray, store, timer, hitTimer, drag = null, geometry, quitting = false;
-let shapeAlpha, shapeKey = '', speechExpiry;
+let shapeAlpha, shapeKey = '', speechExpiry, petLayout, applyingLayout=false, resizeRepair;
 const root = path.join(__dirname, '..');
 const asset = path.join(root, 'assets/character/master/mini-clara-master.png');
 const webPreferences = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true };
 function protect(w) { w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', e => e.preventDefault()); w.webContents.on('render-process-gone', (_, d) => fs.appendFileSync(path.join(store.dir, 'errors.log'), JSON.stringify(d) + '\n')); }
 function persist() { timer.checkpoint(); store.data.active = timer.active; store.save(); }
-function state() { return { settings: store.data.settings, categories: store.data.categories, active: timer.snapshot(), characterState: characterState(timer.active, drag ? 'dragged' : null), records: store.data.records, dataDir: store.dir, warning: store.warning, geometry, visible: pet.isVisible() }; }
+function state() { return { settings: store.data.settings, categories: store.data.categories, active: timer.snapshot(), characterState: characterState(timer.active, drag ? 'dragged' : null), records: store.data.records, dataDir: store.dir, warning: store.warning, geometry, petLayout, visible: pet.isVisible() }; }
+function updateBubblePosition(){if(!petLayout||!pet)return;const b=pet.getBounds(),c=petLayout.character;const area=screen.getDisplayNearestPoint({x:Math.round(b.x+c.x+c.width/2),y:Math.round(b.y+c.y+c.height/2)}).workArea;petLayout.bubble=positionBubble(petLayout,b,area,timer.active&&store.data.settings.bubble?112:52);}
 function refreshShape() {
   if(!pet || pet.isDestroyed() || !shapeAlpha)return;
   const b=pet.getBounds(),bubble=!!(timer.active&&store.data.settings.bubble)||Date.now()<speechUntil;
-  const key=[b.width,b.height,store.data.settings.height,bubble].join(':');if(key===shapeKey)return;
-  pet.setShape(buildShape(shapeAlpha,b,store.data.settings.height,bubble));shapeKey=key;
+  updateBubblePosition();const key=[b.width,b.height,store.data.settings.height,bubble,petLayout.bubble.x,petLayout.bubble.y,petLayout.bubble.height].join(':');if(key===shapeKey)return;
+  pet.setShape(buildShape(shapeAlpha,b,store.data.settings.height,bubble,petLayout));shapeKey=key;
 }
 function setSpeechDuration(ms) { speechUntil=Date.now()+ms;clearTimeout(speechExpiry);speechExpiry=setTimeout(refreshShape,ms+20);refreshShape(); }
 function broadcast() { refreshShape();for (const w of [pet, panel]) if (w && !w.isDestroyed()) w.webContents.send('state', state()); }
-function clamp(x, y, width, height) { const a = screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) }).workArea; return { x: Math.round(Math.max(a.x, Math.min(x, a.x + a.width - width))), y: Math.round(Math.max(a.y, Math.min(y, a.y + a.height - height))) }; }
+function clamp(x,y){const c=petLayout.character;const a=screen.getDisplayNearestPoint({x:Math.round(x+c.x+c.width/2),y:Math.round(y+c.y+c.height/2)}).workArea;return constrainPosition({x,y},a,c);}
 function layout(reset = false) {
   const s = store.data.settings; s.height = Math.max(100, Math.min(400, Number(s.height) || 200));
-  const width = 300, height = s.height + 144;
+  if(applyingLayout)return;applyingLayout=true;
+  petLayout=createPetLayout(geometry,s.height);const {width,height}=petLayout;
   const a = screen.getPrimaryDisplay().workArea;
-  const pos = clamp(reset ? a.x + a.width - width - 16 : Number.isFinite(s.x) ? s.x : a.x + a.width - width - 16, reset ? a.y + a.height - height - 12 : Number.isFinite(s.y) ? s.y : a.y + a.height - height - 12, width, height);
-  pet.setBounds({ ...pos, width, height }); s.x = pos.x; s.y = pos.y;
+  const c=petLayout.character;const defaultX=a.x+a.width-c.x-c.width-16,defaultY=a.y+a.height-c.y-c.height-12;
+  const pos = clamp(reset?defaultX:Number.isFinite(s.x)?s.x:defaultX,reset?defaultY:Number.isFinite(s.y)?s.y:defaultY);
+  try{pet.setBounds({ ...pos, width, height });s.x=pos.x;s.y=pos.y;}finally{applyingLayout=false;}
   pet.setAlwaysOnTop(!!s.top, s.top ? 'screen-saver' : 'normal'); broadcast();
 }
 function openPanel() {
@@ -38,7 +42,7 @@ function openPanel() {
   protect(panel); panel.loadFile(path.join(__dirname, 'ui/panel.html')); panel.on('closed', () => { panel = null; });
 }
 function toggle() { if (pet.isVisible()) pet.hide(); else pet.showInactive(); broadcast(); }
-function moveDrag() { if(!drag)return;const p=screen.getCursorScreenPoint();const b=pet.getBounds();const pos=clamp(drag.bounds.x+p.x-drag.point.x,drag.bounds.y+p.y-drag.point.y,b.width,b.height);pet.setPosition(pos.x,pos.y); }
+function moveDrag() { if(!drag)return;const p=screen.getCursorScreenPoint();const pos=clamp(drag.bounds.x+p.x-drag.point.x,drag.bounds.y+p.y-drag.point.y);pet.setPosition(pos.x,pos.y);const old=JSON.stringify(petLayout.bubble);refreshShape();if(old!==JSON.stringify(petLayout.bubble))broadcast(); }
 function finish() { if (!timer.active) return; const r = timer.finish(); r.deviceId = store.data.deviceId; store.data.records.unshift(r); persist(); broadcast(); }
 function menu() { return Menu.buildFromTemplate([
   { label: '打开时间手账 / 设置', click: openPanel },
@@ -56,7 +60,7 @@ function alphaGeometry(image) {
   const size = image.getSize(); const bitmap = image.toBitmap(); let left=size.width, top=size.height, right=0, bottom=0;
   for(let y=0;y<size.height;y++) for(let x=0;x<size.width;x++) if(bitmap[(y*size.width+x)*4+3]>20){left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);}
   if(left>right) throw Error('人物图片没有可见像素');
-  return { width:size.width,height:size.height,left,top,visibleHeight:bottom-top+1, bitmap };
+  return { width:size.width,height:size.height,left,top,right,bottom,visibleHeight:bottom-top+1, bitmap };
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -66,10 +70,12 @@ else {
   timer = new Timer(store.data.active);
   const image = nativeImage.createFromPath(asset); if(image.isEmpty()) throw Error('缺少人物母版：'+asset);
   const alpha = alphaGeometry(image); shapeAlpha=alpha;geometry = { ...alpha }; delete geometry.bitmap;
-  pet = new BrowserWindow({ width:300,height:344,transparent:true,frame:false,resizable:false,skipTaskbar:true,alwaysOnTop:true,show:false,hasShadow:false,webPreferences });
+  pet = new BrowserWindow({ width:300,height:472,transparent:true,frame:false,resizable:false,maximizable:false,fullscreenable:false,skipTaskbar:true,alwaysOnTop:true,show:false,hasShadow:false,webPreferences });
   protect(pet); pet.setMenu(null); layout(); pet.loadFile(path.join(__dirname,'ui/pet.html'));
   pet.once('ready-to-show', () => { pet.showInactive(); pet.setAlwaysOnTop(!!store.data.settings.top, store.data.settings.top ? 'screen-saver' : 'normal'); broadcast(); });
   pet.on('show', () => pet.setAlwaysOnTop(!!store.data.settings.top, store.data.settings.top ? 'screen-saver' : 'normal'));
+  pet.on('maximize',()=>{pet.unmaximize();layout();});
+  pet.on('resize',()=>{if(applyingLayout)return;clearTimeout(resizeRepair);resizeRepair=setTimeout(()=>{if(!pet.isDestroyed())layout();},40);});
   pet.on('close', e => { if (!quitting) { e.preventDefault(); pet.hide(); } });
   const icon = nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==');
   const trayImage = image.crop({x:300,y:150,width:400,height:400}).resize({width:32,height:32});

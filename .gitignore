@@ -4,3 +4,8 @@ output/
 assets/character/**/*.png
 *.log
 test-results/
+DEVELOPMENT_STATUS.md
+DESKTOP_TEST_REPORT.md
+LOCAL_*.md
+.env
+.env.*
