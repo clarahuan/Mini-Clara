@@ -1,3 +1,5 @@
 @echo off
 cd /d "%~dp0"
-call npm start
+node scripts\launch.cjs
+if errorlevel 1 pause
+exit /b

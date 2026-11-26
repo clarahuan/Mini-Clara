@@ -11,9 +11,9 @@ npm install
 npm start
 ```
 
-**彻底退出后重新启动：双击项目目录中的 `Start Mini Clara.cmd`。** 当前电脑上的位置是 `D:\Mini Clara\Start Mini Clara.cmd`。不需要再次安装依赖，也不需要重新打开 Codex。运行时命令窗口暂时保留；退出桌宠后它会结束。
+**彻底退出后重新启动：双击项目目录中的 `Start Mini Clara.cmd`。** 当前电脑上的位置是 `D:\Mini Clara\Start Mini Clara.cmd`。不需要再次安装依赖，也不需要重新打开 Codex。启动窗口会自动关闭，桌宠独立在后台运行；退出请使用人物右键或系统托盘菜单。
 
-也可以在项目目录执行 `npm start`。第一次安装会下载 Electron 官方运行文件，需要网络。此版本为源代码运行版，尚未制作安装程序。
+开发调试时可以双击 `Debug Mini Clara.cmd` 或执行 `npm start`，该模式保留终端日志，关闭终端可能会一起结束桌宠。日常使用请选择 `Start Mini Clara.cmd`。第一次安装会下载 Electron 官方运行文件，需要网络。此版本为源代码运行版，尚未制作安装程序。
 
 从 GitHub 新克隆项目时，先按 `assets/character/master/README.md` 放入你自己的 PNG 母版，再安装依赖并启动。公开仓库只保存代码、测试和说明，不保存人物素材或个人时间记录。
 
