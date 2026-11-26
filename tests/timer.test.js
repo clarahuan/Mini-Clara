@@ -1,0 +1,6 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const {Timer}=require('../src/timer');
+function setup(){let mono=0,wall=100000;return {timer:new Timer(null,()=>mono,()=>wall),advance:(n)=>{mono+=n;wall+=n;},jump:n=>wall+=n};}
+test('暂停不计入，系统时钟跳变不影响有效时长',()=>{const s=setup(),t=s.timer;t.start({name:'学习',category:'专业课学习',mode:'stopwatch'});s.advance(30000);t.pause();s.advance(10000);t.resume();s.advance(30000);s.jump(-5000);assert.equal(t.finish().effectiveDurationMs,60000);});
+test('倒计时封顶；任务不可重复开始',()=>{const s=setup(),t=s.timer;t.start({name:'专注',mode:'countdown',minutes:1});assert.throws(()=>t.start({name:'重复',mode:'stopwatch'}));s.advance(70000);assert.equal(t.finish().effectiveDurationMs,60000);});
+test('崩溃恢复为暂停，保留最后检查点',()=>{const s=setup();s.timer.start({name:'恢复',mode:'stopwatch'});s.advance(12000);s.timer.checkpoint();const t=new Timer(JSON.parse(JSON.stringify(s.timer.active)));assert.equal(t.active.status,'paused');assert.equal(t.elapsed(),12000);assert.equal(t.active.recovered,true);});
+test('拖动等视觉交互无需修改任务；无效计时输入被拒绝',()=>{const t=new Timer();assert.throws(()=>t.start({name:'',mode:'stopwatch'}));assert.throws(()=>t.start({name:'测试',mode:'countdown',minutes:0}));});

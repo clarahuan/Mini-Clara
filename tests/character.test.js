@@ -1,0 +1,2 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const {characterState}=require('../src/character-state');
+test('拖动临时覆盖任务，释放后恢复任务逻辑状态',()=>{const a={category:'编程开发',status:'running'};assert.equal(characterState(a),'typing');assert.equal(characterState(a,'dragged'),'dragged');assert.equal(characterState(a),'typing');a.status='paused';assert.equal(characterState(a),'resting');assert.equal(characterState(null),'idle');});

@@ -1,0 +1,4 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const {buildShape}=require('../src/window-shape');
+const contains=(rs,x,y)=>rs.some(r=>x>=r.x&&x<r.x+r.width&&y>=r.y&&y<r.y+r.height);
+test('原生区域包含人物、排除空白；气泡只在显示时占用区域',()=>{const bitmap=Buffer.alloc(8*8*4);for(let y=0;y<8;y++)for(let x=3;x<=4;x++)bitmap[(y*8+x)*4+3]=255;const alpha={bitmap,width:8,height:8,visibleHeight:8},bounds={width:300,height:160};const shape=buildShape(alpha,bounds,8,false);assert.equal(contains(shape,150,148),true);assert.equal(contains(shape,10,148),false);assert.equal(contains(shape,30,30),false);assert.equal(contains(buildShape(alpha,bounds,8,true),30,30),true);assert.ok(shape.every(r=>r.width>0&&r.height>0));});
+test('空白素材不传空数组，避免意外恢复整块矩形命中',()=>{assert.deepEqual(buildShape({bitmap:Buffer.alloc(16),width:2,height:2,visibleHeight:2},{width:300,height:160},2,false),[{x:0,y:0,width:1,height:1}]);});
