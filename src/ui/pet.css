@@ -2,3 +2,4 @@
 body.dragged #character{transform:translateX(-50%)}
 body.dragged #character{transform:none}
  #bubble{display:flex;flex-direction:column;justify-content:center}
+#character{visibility:hidden}#character.ready{visibility:visible}

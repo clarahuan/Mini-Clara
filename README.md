@@ -1,4 +1,4 @@
-# Mini Clara · V0.1
+# Mini Clara · V0.1.3
 
 你的 Windows 桌面陪伴与本地时间手账。使用已确认的人物母版，无云端服务、无 AI API。
 
@@ -24,7 +24,7 @@ npm start
 - 左键点击人物显示台词；按住并移动鼠标拖动。锁定位置后不再移动。
 - 右键人物或托盘可调整尺寸、置顶、锁定、重置位置、显示／隐藏及退出。
 - 设置页可调整 100–400 逻辑像素的可见高度，提供 120、200、280 三档快捷值；点击保存生效。
-- 轻微呼吸动画及计时气泡均可关闭。
+- 设置中的“人物动画（呼吸、眨眼）”可同时关闭呼吸和眨眼；计时气泡也可单独关闭。
 - 时间手账填写任务名称和分类，选择正向或倒计时。开始后可以暂停、继续、结束保存，或确认放弃。
 - 同时只允许一个任务。切换任务时先结束当前任务，再开始下一项。
 - 历史页支持名称搜索、分类与日期筛选、删除确认、手动补录、CSV 和完整 JSON 导出。
@@ -54,13 +54,21 @@ npm start
 
 ## 人物素材
 
-原始母版保留在 `output/imagegen/mini-clara-master.png`。运行副本在：
+原始挥手母版保留在 `output/imagegen/mini-clara-master.png`，运行副本 `assets/character/master/mini-clara-master.png` 继续保留。现在优先使用自然站立和眨眼素材：
 
-`assets/character/master/mini-clara-master.png`
+```text
+assets/character/idle/clara_idle_stand_v2.png
+assets/character/idle/clara_idle_blink_half_v1.png
+assets/character/idle/clara_idle_blink_closed_v1.png
+```
+
+启动时三帧预加载，按“睁眼 → 半闭 → 闭眼 → 半闭 → 睁眼”播放；半闭 70ms、闭眼 90ms、再半闭 60ms，下一次眨眼随机等待 3–8 秒。按住或拖动人物、隐藏窗口、关闭动画、系统偏好减少动态效果时，停止眨眼并恢复睁眼。重新显示后重新等待，不集中补播隐藏期间的动画。
+
+两张眨眼图必须与站立图尺寸和 Alpha 完全一致，才能复用定位和原生命中区域。缺帧或不一致时显示静态站立，站立素材缺失则回退原始母版。该验证不判断五官是否一致，视觉审核仍需人工完成。首次克隆可仅放入旧母版运行；要启用眨眼，请参照 `assets/character/idle/README.md` 在本地放入三帧。
 
 更换时退出程序，保留旧素材，将新透明 PNG 放到运行副本路径，再启动。程序保留原始宽高比，根据 Alpha > 20 的范围测算可见高度，没有修改人物五官、服装或比例。原始文件的半透明光晕保留；显示时极淡光晕的边缘处理见下方说明，不自动重绘人物。
 
-私人 PNG、output、测试数据、依赖与缓存已加入 `.gitignore`，未创建远程仓库或上传素材。
+私人 PNG、output、测试数据、依赖与缓存已加入 `.gitignore`。GitHub 仓库保存代码与说明，人物素材和个人记录没有上传。
 
 ## 鼠标穿透与显示限制
 
@@ -89,13 +97,14 @@ assets/character/master/ 私人人物母版运行副本
 tests/                   单元与 Electron 集成测试
 ```
 
-逻辑状态可以区分待机、学习、编程、写字和休息，拖动临时覆盖任务。V0.1 仅有一张图片，不代表已经制作了看书、走路等专属动画。
+逻辑状态可以区分待机、学习、编程、写字和休息，拖动临时覆盖任务。当前已有自然站立与真实眨眼帧；学习等任务暂时仍使用站立素材并自然眨眼，不代表已有看书或走路动画。眨眼只切换显示帧，不改变当前任务状态或计时。
 
 ## 开发与验证
 
 ```powershell
 npm test
 node node_modules/electron/cli.js tests/electron-smoke.js
+node node_modules/electron/cli.js tests/electron-blink.js
 ```
 
 集成测试会创建本项目的测试窗口，并执行真实一分钟倒计时，约需 70 秒。每次使用独立的测试数据目录；运行前确保没有同一测试实例。完整报告和 `--quick` 快速报告分别保存，快速报告不声称执行了一分钟倒计时。CSV/JSON 测试实际写文件并恢复备份，但用测试替身代替文件选择对话框。报告与人物渲染截图存于 `test-results/`。
