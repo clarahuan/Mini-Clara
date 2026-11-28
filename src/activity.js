@@ -7,5 +7,5 @@ function taskPose(active,details=[]){
  if(readingNames.has(active?.category))return 'reading';
  return 'standing';
 }
-const completionSteps=[['prepare',140],['takeoff',110],['apex',80],['apexHalf',60],['apexClosed',80],['apexHalf',60],['apex',70],['descend',130],['land',150],['settle',180],['celebrate',500]];
+const completionSteps=[['prepare',180],['takeoff',140],['apex',140],['apexHalf',70],['apexClosed',90],['apexHalf',70],['apex',120],['descend',170],['land',180],['settle',200],['celebrate',800]];
 module.exports={taskPose,completionSteps};

@@ -17,18 +17,21 @@ let pet, panel, quick, tray, store, timer, hitTimer, drag = null, geometry, quit
 let shapeAlpha, shapeKey = '', speechExpiry, petLayout, applyingLayout=false, resizeRepair, character;
 let poses, currentPose='standing';
 let idleMode='standing',actionMenu=false,woodfishCount=0,completionIndex=-1,completionTimer;
-function stopCompletion(){clearTimeout(completionTimer);completionIndex=-1;}
+function stopCompletion(){clearTimeout(completionTimer);completionIndex=-1;if(pet&&!pet.isDestroyed()&&store)pet.setAlwaysOnTop(!!store.data.settings.top,store.data.settings.top?'screen-saver':'normal');}
 function playCompletion(){
  stopCompletion();if(!poses?.prepare||!store.data.settings.animation||!pet.isVisible())return;
+ pet.showInactive();pet.setAlwaysOnTop(true,'screen-saver');
  let index=0;
  const next=()=>{if(timer.active||!pet.isVisible()||!store.data.settings.animation){stopCompletion();broadcast();return;}if(index>=completionSteps.length){stopCompletion();broadcast();return;}completionIndex=index++;broadcast();completionTimer=setTimeout(next,completionSteps[completionIndex][1]);};next();
 }
 let undoDelete=null,undoExpiry;
 const root = path.join(__dirname, '..');
+const runtimeFingerprint=()=>require('./runtime-fingerprint').runtimeFingerprint(root);
+const startedFingerprint=runtimeFingerprint();
 const webPreferences = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true };
 function protect(w) { w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', e => e.preventDefault()); w.webContents.on('render-process-gone', (_, d) => fs.appendFileSync(path.join(store.dir, 'errors.log'), JSON.stringify(d) + '\n')); }
 function persist() { if(timer.active&&!timer.active.categoryId)timer.active.categoryId=store.data.categoryDetails?.find(c=>c.name===timer.active.category)?.id;timer.checkpoint(); store.data.active = timer.active; store.save(); }
-function state() { return { speech:completionIndex>=0?'任务完成！辛苦啦，休息一下吧。':undefined,idleMode,actionMenu,woodfishCount,celebrating:completionIndex>=0,availablePoses:Object.keys(poses), settings: store.data.settings, categories: store.data.categories, categoryDetails:store.data.categoryDetails,lastTasks:store.data.lastTasks,completedTask:store.data.completedTask,canUndoDelete:!!undoDelete, active: timer.snapshot(), characterState: characterState(timer.active, drag ? 'dragged' : null), character, records: store.data.records, dataDir: store.dir, warning: store.warning, geometry, petLayout, visible: pet.isVisible() }; }
+function state() { return { appVersion:app.getVersion(), speech:completionIndex>=0?'任务完成！辛苦啦，休息一下吧。':undefined,idleMode,actionMenu,woodfishCount,celebrating:completionIndex>=0,availablePoses:Object.keys(poses), settings: store.data.settings, categories: store.data.categories, categoryDetails:store.data.categoryDetails,lastTasks:store.data.lastTasks,completedTask:store.data.completedTask,canUndoDelete:!!undoDelete, active: timer.snapshot(), characterState: characterState(timer.active, drag ? 'dragged' : null), character, records: store.data.records, dataDir: store.dir, warning: store.warning, geometry, petLayout, visible: pet.isVisible() }; }
 function updateBubblePosition(){if(!petLayout||!pet)return;const b=pet.getBounds(),c=petLayout.character;const area=screen.getDisplayNearestPoint({x:Math.round(b.x+c.x+c.width/2),y:Math.round(b.y+c.y+c.height/2)}).workArea;petLayout.bubble=positionBubble(petLayout,b,area,actionMenu||idleMode==='woodfish'&&!timer.active?112:timer.active&&store.data.settings.bubble?112:52);
  if(actionMenu||idleMode==='woodfish'&&!timer.active){const r=petLayout.bubble;const left=c.x-r.width-10;const x=b.x+left>=area.x+4?left:c.x+c.width+10;r.x=Math.round(Math.max(area.x+4-b.x,Math.min(x,area.x+area.width-4-b.x-r.width)));r.y=Math.round(Math.max(area.y+4-b.y,Math.min(c.y+c.height/2-r.height/2,area.y+area.height-4-b.y-r.height)));}}
 function refreshShape() {
@@ -68,8 +71,10 @@ function openPanel() {
 }
 function toggle() { if (pet.isVisible()) pet.hide(); else pet.showInactive(); broadcast(); }
 function moveDrag() { if(!drag)return;const p=screen.getCursorScreenPoint();const pos=clamp(drag.bounds.x+p.x-drag.point.x,drag.bounds.y+p.y-drag.point.y);pet.setPosition(pos.x,pos.y);const old=JSON.stringify(petLayout.bubble);refreshShape();if(old!==JSON.stringify(petLayout.bubble))broadcast(); }
-function finish() { if (!timer.active) return; const r = timer.finish(); r.deviceId = store.data.deviceId;r.categoryId=store.data.categoryDetails.find(c=>c.name===r.category)?.id;const task={name:r.name,category:r.category,mode:r.mode,minutes:r.targetMs?r.targetMs/60000:25};if(r.categoryId!==store.data.restCategoryId)store.data.focusTask=task;store.data.completedTask=r.categoryId===store.data.restCategoryId?(store.data.focusTask||task):task;store.data.records.unshift(r); persist();actionMenu=false;idleMode='standing';setSpeechDuration(6500);playCompletion();broadcast();if(!process.env.CLARA_SMOKE)setTimeout(()=>{if(!timer.active)openQuick();},completionIndex>=0?1750:0); }
+function finish() { if (!timer.active) return; const r = timer.finish(); r.deviceId = store.data.deviceId;r.categoryId=store.data.categoryDetails.find(c=>c.name===r.category)?.id;const task={name:r.name,category:r.category,mode:r.mode,minutes:r.targetMs?r.targetMs/60000:25};if(r.categoryId!==store.data.restCategoryId)store.data.focusTask=task;store.data.completedTask=r.categoryId===store.data.restCategoryId?(store.data.focusTask||task):task;store.data.records.unshift(r); persist();actionMenu=false;idleMode='standing';setSpeechDuration(6500);playCompletion();broadcast();if(!process.env.CLARA_SMOKE)setTimeout(()=>{if(!timer.active)openQuick();},completionIndex>=0?completionSteps.reduce((sum,step)=>sum+step[1],0)+100:0); }
 function menu() { return Menu.buildFromTemplate([
+  {label:'Mini Clara v'+app.getVersion(),enabled:false},
+  {type:'separator'},
   { label: '打开时间手账 / 设置', click: openPanel },
   { label:'快速开始计时',enabled:!timer.active,click:openQuick },
   { label:'再次开始上次任务',enabled:!timer.active&&!!store.data.lastTasks?.length,click:()=>{const p=store.data.lastTasks[0];timer.start(p);productivity.rememberTask(store.data,p);persist();broadcast();} },
@@ -91,10 +96,14 @@ function alphaGeometry(image) {
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
- app.on('second-instance', () => { pet?.showInactive(); openPanel(); });
+ app.on('second-instance', () => {
+  if(runtimeFingerprint()!==startedFingerprint&&!timer?.active){app.relaunch();app.quit();return;}
+  pet?.showInactive();openPanel();
+ });
  app.whenReady().then(() => {
   store = new Store(process.env.CLARA_DATA_DIR || app.getPath('userData'));
   productivity.migrate(store.data);
+  store.save();
   timer = new Timer(store.data.active);
   const loaded=loadCharacterAssets(root,nativeImage);const image=loaded.image;character=loaded.character;
   const alpha = alphaGeometry(image); shapeAlpha=alpha;geometry = { ...alpha }; delete geometry.bitmap;
@@ -119,7 +128,7 @@ else {
   pet.on('close', e => { if (!quitting) { e.preventDefault(); pet.hide(); } });
   const icon = nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==');
   const trayImage = image.crop({x:300,y:150,width:400,height:400}).resize({width:32,height:32});
-  tray = new Tray(trayImage.isEmpty()?icon:trayImage); tray.setToolTip('Mini Clara · 另一个你已上线'); tray.on('click', toggle); tray.on('right-click', () => tray.popUpContextMenu(menu()));
+  tray = new Tray(trayImage.isEmpty()?icon:trayImage); tray.setToolTip('Mini Clara '+app.getVersion()+' · 另一个你已上线'); tray.on('click', toggle); tray.on('right-click', () => tray.popUpContextMenu(menu()));
   // Native shape lets Windows route transparent-region clicks immediately.
   // No idle cursor polling; cursor tracking runs only during an active drag.
   setSpeechDuration(5000);
@@ -144,7 +153,7 @@ ipcMain.handle('clara', async (event, action, p) => {
    case 'completion-dismiss': store.data.completedTask=null;persist();break;
    case 'menu': menu().popup({window:pet}); break;
    case 'speak': setSpeechDuration(5000); break;
-   case 'actions-toggle': actionMenu=!actionMenu;setSpeechDuration(5000);break;
+   case 'actions-toggle': if(timer.active){actionMenu=false;setSpeechDuration(5000);break;}actionMenu=!actionMenu;setSpeechDuration(5000);break;
    case 'idle-mode': if(timer.active)throw Error('请先结束当前计时，再切换自由动作');if(!['standing','reading','coding','lying','woodfish'].includes(p))throw Error('动作无效');if(p!=='woodfish'&&!poses[p])throw Error('该动作素材尚未就绪');stopCompletion();idleMode=p;actionMenu=false;break;
    case 'woodfish-hit': if(timer.active||idleMode!=='woodfish')throw Error('请先选择敲木鱼');woodfishCount++;break;
    case 'drag-start': stopCompletion();actionMenu=false;if(!store.data.settings.locked){const point=p&&Number.isFinite(p.x)&&Number.isFinite(p.y)?{x:p.x,y:p.y}:screen.getCursorScreenPoint();drag={point,bounds:pet.getBounds(),pose:currentPose};clearInterval(hitTimer);hitTimer=setInterval(moveDrag,16);moveDrag();} break;
