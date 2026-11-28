@@ -1,7 +1,7 @@
 // Build a native Windows region from the rendered Alpha mask, in logical pixels.
 // A small margin accommodates the 2px idle motion and antialiased edges.
 function buildShape({ bitmap, width, height, visibleHeight }, bounds, petHeight, bubble, layout) {
-  const scale = petHeight / visibleHeight;
+  const scale = layout?layout.image.width/width:petHeight/visibleHeight;
   const ix = layout?.image.x ?? (bounds.width - width * scale) / 2;
   const iy = layout?.image.y ?? bounds.height - 8 - height * scale;
   const rects = [], previous = new Map();

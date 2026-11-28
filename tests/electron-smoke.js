@@ -19,7 +19,7 @@ app.whenReady().then(async()=>{
     const anchor={x:cursor.x-(target.x-b.x),y:cursor.y-(target.y-b.y)};
     await pet.webContents.executeJavaScript(`window.clara.call('drag-start',${JSON.stringify(anchor)})`);
     await pet.webContents.executeJavaScript(`window.clara.call('drag-end')`);
-    const placed=await call('get'),actual=pet.getBounds();assert.ok(Math.abs(actual.x-target.x)<=1);assert.ok(Math.abs(actual.y-target.y)<=1);
+    const placed=await call('get'),actual=pet.getBounds();assert.ok(Math.abs(actual.x-target.x)<=1,JSON.stringify({actual,target,anchor,cursor,area}));assert.ok(Math.abs(actual.y-target.y)<=1,JSON.stringify({actual,target,anchor,cursor,area}));
     const c=placed.petLayout.character,q=placed.petLayout.bubble;
     assert.ok(q.x>=0&&q.x+q.width<=actual.width,'边缘气泡不能被本地窗口裁切');
     assert.equal(q.placement,desired.y<0?'below':'above');

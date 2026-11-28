@@ -7,10 +7,12 @@ const { characterState } = require('./character-state');
 const { buildShape } = require('./window-shape');
 const {createPetLayout,constrainPosition,positionBubble}=require('./pet-layout');
 const {loadCharacterAssets}=require('./character-assets');
+const {selectPose,groundAnchor,placeAtAnchor}=require('./pose-state');
 app.setName('Mini Clara');
 if (process.env.CLARA_DATA_DIR) app.setPath('userData', process.env.CLARA_DATA_DIR);
 let pet, panel, tray, store, timer, hitTimer, drag = null, geometry, quitting = false;
 let shapeAlpha, shapeKey = '', speechExpiry, petLayout, applyingLayout=false, resizeRepair, character;
+let poses, currentPose='standing';
 const root = path.join(__dirname, '..');
 const webPreferences = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true };
 function protect(w) { w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', e => e.preventDefault()); w.webContents.on('render-process-gone', (_, d) => fs.appendFileSync(path.join(store.dir, 'errors.log'), JSON.stringify(d) + '\n')); }
@@ -24,7 +26,15 @@ function refreshShape() {
   pet.setShape(buildShape(shapeAlpha,b,store.data.settings.height,bubble,petLayout));shapeKey=key;
 }
 function setSpeechDuration(ms) { speechUntil=Date.now()+ms;clearTimeout(speechExpiry);speechExpiry=setTimeout(refreshShape,ms+20);refreshShape(); }
-function broadcast() { refreshShape();for (const w of [pet, panel]) if (w && !w.isDestroyed()) w.webContents.send('state', state()); }
+function syncPose(){
+ if(!poses||!petLayout||!pet)return false;
+ const desired=selectPose(timer.active,!!poses.reading,drag);if(desired===currentPose)return false;
+ const anchor=groundAnchor(pet.getBounds(),petLayout),pose=poses[desired];currentPose=desired;shapeAlpha=pose.alpha;geometry=pose.geometry;character=pose.character;
+ petLayout=createPetLayout(geometry,store.data.settings.height);const proposed=placeAtAnchor(anchor,petLayout),pos=clamp(proposed.x,proposed.y);
+ applyingLayout=true;try{pet.setBounds({...pos,width:petLayout.width,height:petLayout.height});}finally{applyingLayout=false;}
+ Object.assign(store.data.settings,pos);shapeKey='';return true;
+}
+function broadcast() { if(syncPose())persist();refreshShape();for (const w of [pet, panel]) if (w && !w.isDestroyed()) w.webContents.send('state', state()); }
 function clamp(x,y){const c=petLayout.character;const a=screen.getDisplayNearestPoint({x:Math.round(x+c.x+c.width/2),y:Math.round(y+c.y+c.height/2)}).workArea;return constrainPosition({x,y},a,c);}
 function layout(reset = false) {
   const s = store.data.settings; s.height = Math.max(100, Math.min(400, Number(s.height) || 200));
@@ -70,6 +80,8 @@ else {
   timer = new Timer(store.data.active);
   const loaded=loadCharacterAssets(root,nativeImage);const image=loaded.image;character=loaded.character;
   const alpha = alphaGeometry(image); shapeAlpha=alpha;geometry = { ...alpha }; delete geometry.bitmap;
+  poses={standing:{alpha,geometry,character}};
+  if(loaded.readingImage){const readAlpha=alphaGeometry(loaded.readingImage),readGeometry={...readAlpha,referenceVisibleHeight:geometry.visibleHeight,scaleAdjustment:1.2};delete readGeometry.bitmap;poses.reading={alpha:readAlpha,geometry:readGeometry,character:loaded.readingCharacter};}
   pet = new BrowserWindow({ width:300,height:472,transparent:true,frame:false,resizable:false,maximizable:false,fullscreenable:false,skipTaskbar:true,alwaysOnTop:true,show:false,hasShadow:false,webPreferences });
   protect(pet); pet.setMenu(null); layout(); pet.loadFile(path.join(__dirname,'ui/pet.html'));
   pet.once('ready-to-show', () => { pet.showInactive(); pet.setAlwaysOnTop(!!store.data.settings.top, store.data.settings.top ? 'screen-saver' : 'normal'); broadcast(); });
@@ -102,7 +114,7 @@ ipcMain.handle('clara', async (event, action, p) => {
    case 'panel': openPanel(); break;
    case 'menu': menu().popup({window:pet}); break;
    case 'speak': setSpeechDuration(5000); break;
-   case 'drag-start': if(!store.data.settings.locked){const point=p&&Number.isFinite(p.x)&&Number.isFinite(p.y)?{x:p.x,y:p.y}:screen.getCursorScreenPoint();drag={point,bounds:pet.getBounds()};clearInterval(hitTimer);hitTimer=setInterval(moveDrag,16);moveDrag();} break;
+   case 'drag-start': if(!store.data.settings.locked){const point=p&&Number.isFinite(p.x)&&Number.isFinite(p.y)?{x:p.x,y:p.y}:screen.getCursorScreenPoint();drag={point,bounds:pet.getBounds(),pose:currentPose};clearInterval(hitTimer);hitTimer=setInterval(moveDrag,16);moveDrag();} break;
    case 'drag-end': if(drag){moveDrag();drag=null;clearInterval(hitTimer);const {x,y}=pet.getBounds();Object.assign(store.data.settings,{x,y});persist();}break;
    case 'start': if(!p||!store.data.categories.includes(p.category))throw Error('分类无效');timer.start(p);persist();break;
    case 'pause': timer.pause();persist();break;
@@ -130,5 +142,5 @@ ipcMain.handle('clara', async (event, action, p) => {
   broadcast();return {ok:true};
  }catch(error){return {error:error.message};}
 });
-app.on('before-quit', () => { quitting=true;clearInterval(hitTimer);if(timer&&store){timer.pause('exit');persist();} });
+app.on('before-quit', () => { quitting=true;clearInterval(hitTimer);if(timer&&store){timer.pause('exit');if(pet&&!pet.isDestroyed())syncPose();persist();} });
 app.on('window-all-closed', () => {});

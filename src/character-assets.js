@@ -16,6 +16,10 @@ function loadCharacterAssets(root,nativeImage){
   const pixels=frame.toBitmap();
   for(let i=3;i<base.length;i+=4)if(base[i]!==pixels[i]){available=false;break;}
  }
- return {image,character:{open:'../../'+open,half:available?'../../'+files.half:null,closed:available?'../../'+files.closed:null,blinkAvailable:available}};
+ const readingPath='assets/character/studying/clara_study_read_v2.png';
+ const readingImage=nativeImage.createFromPath(path.join(root,readingPath));
+ const readingAvailable=!readingImage.isEmpty()&&readingImage.getSize().width===1024&&readingImage.getSize().height===1536&&readingImage.toBitmap().some((value,index)=>index%4===3&&value>20);
+ const preload=['../../'+open,...(available?['../../'+files.half,'../../'+files.closed]:[]),...(readingAvailable?['../../'+readingPath]:[])];
+ return {image,character:{pose:'standing',open:'../../'+open,half:available?'../../'+files.half:null,closed:available?'../../'+files.closed:null,blinkAvailable:available,preload},readingImage:readingAvailable?readingImage:null,readingCharacter:readingAvailable?{pose:'reading',open:'../../'+readingPath,half:null,closed:null,blinkAvailable:false,preload}:null};
 }
 module.exports={loadCharacterAssets};
