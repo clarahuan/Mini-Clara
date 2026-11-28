@@ -16,11 +16,14 @@ class Timer {
   checkpoint() {
     const a = this.active; if (!a || a.status !== 'running') return;
     const n = this.elapsed(); const durationMs = n - a.elapsedMs;
-    if (durationMs > 0) a.segments.push({ startedAt: this.segmentWall, endedAt: this.wall(), durationMs });
+    if (durationMs > 0) {
+      if(this.currentSegment){this.currentSegment.endedAt=this.wall();this.currentSegment.durationMs+=durationMs;}
+      else{this.currentSegment={startedAt:this.segmentWall,endedAt:this.wall(),durationMs};a.segments.push(this.currentSegment);}
+    }
     a.elapsedMs = n; this.anchor = this.clock(); this.segmentWall = this.wall();
   }
   pause(reason = 'manual') { if (this.active?.status === 'running') { this.checkpoint(); this.active.status = 'paused'; this.active.pauseReason = reason; } }
-  resume() { if (this.active?.status === 'paused') { this.anchor = this.clock(); this.segmentWall = this.wall(); this.active.status = 'running'; this.active.recovered = false; } }
+  resume() { if (this.active?.status === 'paused') { this.currentSegment=null;this.anchor = this.clock(); this.segmentWall = this.wall(); this.active.status = 'running'; this.active.recovered = false; } }
   finish() {
     if (!this.active) throw Error('当前没有任务');
     this.pause(); const a = this.active; const endedAt = this.wall();

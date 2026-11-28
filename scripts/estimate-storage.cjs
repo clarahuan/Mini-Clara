@@ -1,0 +1,5 @@
+// Planning estimate only: JSON payload is measured, PostgreSQL/index allowance is explicit.
+const {randomUUID}=require('node:crypto');
+const records=Array.from({length:100},(_,i)=>{const start=Date.UTC(2026,0,1,8);return {id:randomUUID(),name:'复习自动控制原理第五章 '+i,category:'专业课学习',categoryId:randomUUID(),startedAt:start,endedAt:start+7200000,effectiveDurationMs:6000000,pausedDurationMs:1200000,mode:'stopwatch',source:'manual',deviceId:randomUUID(),version:1,createdAt:start,updatedAt:start+7200000,notes:'',segments:Array.from({length:10},(_,j)=>({startedAt:start+j*720000,endedAt:start+j*720000+600000,durationMs:600000}))};});
+const bytes=Math.ceil(Buffer.byteLength(JSON.stringify(records),'utf8')/records.length),budget=Math.max(4096,bytes*2);
+console.log(JSON.stringify({assumptions:{segmentsPerRecord:10,postgresAndIndexBudgetBytesPerRecord:budget,unit:'decimal MB'},measuredAverageJsonBytes:bytes,estimates:[10,20,50].map(perDay=>({recordsPerDay:perDay,recordsPerYear:perDay*365,rawJsonMBPerYear:Number((bytes*perDay*365/1e6).toFixed(2)),plannedDatabaseMBPerYear:Number((budget*perDay*365/1e6).toFixed(2))}))},null,2));

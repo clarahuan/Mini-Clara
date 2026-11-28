@@ -19,7 +19,9 @@ function loadCharacterAssets(root,nativeImage){
  const readingPath='assets/character/studying/clara_study_read_v2.png';
  const readingImage=nativeImage.createFromPath(path.join(root,readingPath));
  const readingAvailable=!readingImage.isEmpty()&&readingImage.getSize().width===1024&&readingImage.getSize().height===1536&&readingImage.toBitmap().some((value,index)=>index%4===3&&value>20);
- const preload=['../../'+open,...(available?['../../'+files.half,'../../'+files.closed]:[]),...(readingAvailable?['../../'+readingPath]:[])];
- return {image,character:{pose:'standing',open:'../../'+open,half:available?'../../'+files.half:null,closed:available?'../../'+files.closed:null,blinkAvailable:available,preload},readingImage:readingAvailable?readingImage:null,readingCharacter:readingAvailable?{pose:'reading',open:'../../'+readingPath,half:null,closed:null,blinkAvailable:false,preload}:null};
+ const readFrames={half:'assets/character/studying/clara_study_read_blink_half_v1.png',closed:'assets/character/studying/clara_study_read_blink_closed_v1.png'};let readBlink=readingAvailable;
+ if(readBlink){const readBase=readingImage.toBitmap();for(const key of ['half','closed']){const f=nativeImage.createFromPath(path.join(root,readFrames[key]));if(f.isEmpty()||f.getSize().width!==1024||f.getSize().height!==1536){readBlink=false;break;}const bytes=f.toBitmap();for(let i=3;i<readBase.length;i+=4)if(bytes[i]!==readBase[i]){readBlink=false;break;}}}
+ const preload=['../../'+open,...(available?['../../'+files.half,'../../'+files.closed]:[]),...(readingAvailable?['../../'+readingPath]:[]),...(readBlink?Object.values(readFrames).map(p=>'../../'+p):[])];
+ return {image,character:{pose:'standing',open:'../../'+open,half:available?'../../'+files.half:null,closed:available?'../../'+files.closed:null,blinkAvailable:available,preload},readingImage:readingAvailable?readingImage:null,readingCharacter:readingAvailable?{pose:'reading',open:'../../'+readingPath,half:readBlink?'../../'+readFrames.half:null,closed:readBlink?'../../'+readFrames.closed:null,blinkAvailable:readBlink,preload}:null};
 }
 module.exports={loadCharacterAssets};
