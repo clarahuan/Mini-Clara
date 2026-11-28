@@ -8,3 +8,5 @@ body.dragged #character{transform:none}
 [hidden]{display:none!important}#activity-picker{font-size:11px}#actions-close{float:right;margin:0;padding:0 5px}#activity-options{display:flex;flex-wrap:wrap;justify-content:center}#activity-options button{font-size:11px;padding:4px 7px;margin:2px}button:disabled{opacity:.45;cursor:default}#activity-note{font-size:10px}#woodfish-strike{padding:0;background:transparent;display:block;margin:auto}#woodfish small{font-size:10px}#woodfish-menu{font-size:10px;padding:2px 5px}#merit{color:#718766;font-weight:bold}.strike .mallet{animation:strike .18s ease-out;transform-origin:85px 17px}body.celebrating #character{animation:none!important}@keyframes strike{50%{transform:rotate(-30deg)}}
 
 body.animate.lying #character{animation:lying-breathe 5s ease-in-out infinite;transform-origin:50% 70%}@keyframes lying-breathe{50%{translate:0 -.8px;scale:1.004}}
+
+#woodfish-strike{padding:7px 24px;background:#e9eee4;font-size:13px}#woodfish-note{display:block;margin:3px 0}

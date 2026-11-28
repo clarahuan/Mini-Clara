@@ -1,4 +1,4 @@
-# Mini Clara · V0.3.1
+# Mini Clara · V0.3.2
 
 你的 Windows 桌面陪伴与本地时间手账。使用已确认的人物母版，无云端服务、无 AI API。
 
@@ -113,6 +113,7 @@ node node_modules/electron/cli.js tests/electron-reading.js
 node node_modules/electron/cli.js tests/electron-blink.js --reading
 node node_modules/electron/cli.js tests/electron-productivity.js
 node node_modules/electron/cli.js tests/electron-activities.js
+node node_modules/electron/cli.js tests/electron-woodfish.js
 ```
 
 集成测试会创建本项目的测试窗口，并执行真实一分钟倒计时，约需 70 秒。每次使用独立的测试数据目录；运行前确保没有同一测试实例。完整报告和 `--quick` 快速报告分别保存，快速报告不声称执行了一分钟倒计时。CSV/JSON 测试实际写文件并恢复备份，但用测试替身代替文件选择对话框。报告与人物渲染截图存于 `test-results/`。
@@ -140,7 +141,7 @@ Electron 官方参考：[BrowserWindow](https://www.electronjs.org/docs/latest/a
 
 - 默认编程开发、Vibe Coding、嵌入式学习、家教备课、实习准备使用 Coding；专业课学习、英语学习、阅读、思维训练使用阅读；其他分类待机。人物设置 → 分类编辑可为任意分类绑定动作，改名保留绑定。缺素材自动退回站立。
 - 手动结束、倒计时到期及休息倒计时到期均播放一次完成动画：准备、起跳、最高点睁眼/半闭/闭眼、下落、落地、收势、握拳，约2.2秒后恢复待机。开始新任务、隐藏、拖动或关闭动画会中断，记录保存不依赖动画成功。
-- 轻击后的自由动作包括待机、阅读、Coding、敲木鱼。计时期间先结束任务再切换，不会暗中暂停或更改记录。木鱼为站立人物旁的可点击矢量小木鱼，带敲击动效与本次运行计数；没有专属敲击人物图，不产生时长，不上传数据。
+- 轻击后的自由动作包括待机、阅读、Coding、敲木鱼。计时期间先结束任务再切换，不会暗中暂停或更改记录。木鱼使用盘腿、单掌立于胸前的专属人物动作：抬槌、接触、回弹，偶尔闭眼；通过“敲一下”手动触发，不产生时长，不上传数据。
 - Coding 主图放 `assets/character/coding/clara_coding_open_v1.png`，可补 `clara_coding_half_v1.png`、`clara_coding_closed_v1.png`；全套尺寸、Alpha一致才启用眨眼。本机目前仅正常图。
 - 完成序列放 `assets/character/completion/`：`01_prepare.png`、`02_takeoff.png`、`apex_open.png`、`apex_half.png`、`apex_closed.png`、`04_descend.png`、`05_land.png`、`06_settle.png`、`celebrate.png`。使用相同画布和固定渲染几何，保留帧内腾空位移；不把每帧脚底重新对齐到地面。缺帧或画布不一致则跳过庆祝。
 - 躺平主图预留 `assets/character/lying/clara_lying_open_v1.png`，缺图时菜单显示待素材并禁用。自由动作和木鱼计数仅当前运行有效，重启回到待机。叉眼漫画主图可以保持静态表情和轻微呼吸；常规眼睛可另补 half/closed 帧。
@@ -153,3 +154,11 @@ Electron 官方参考：[BrowserWindow](https://www.electronjs.org/docs/latest/a
 - 关闭始终置顶时，庆祝短暂置顶，约2.2秒后恢复用户设置；接续计时面板在庆祝结束后再打开。
 - 右键菜单和手账侧栏显示实际运行版本。源代码或素材更新后，再次运行启动器，如果当前没有计时任务，程序会重启加载更新；存在任务时不会强行重启。
 - 本轮通过独立 Electron 的真实鼠标事件验证结束按钮、人物轻击、庆祝临时置顶及恢复、躺平呼吸数值变化；另在实际个人实例使用电脑控制验收轻击气泡、躺平切换与版本号。没有为桌面测试新增个人计时记录。
+
+## V0.3.2 人物敲木鱼
+
+- 轻击人物 → 敲木鱼，人物切换为盘腿、左手胸前立掌、右手持槌。点击气泡中的“敲一下”，播放抬槌→接触→回弹→抬槌，约0.36秒加渲染耗时。第5次及其整数倍接触时使用闭眼变体，其他敲击维持半睁眼。不是自动连敲。
+- 每次接触木鱼计数一次；回弹前按钮暂时禁用。切换动作、隐藏、拖动、锁屏或开始任务会清理动画。接触前取消不会计数，已接触的计数保留。功德计数仅本次运行有效。
+- 动画设置关闭或系统偏好减少动态时，手动点击仍计数，保留静态抬槌图。未添加声音。
+- 本地素材放在 assets/character/woodfish/，文件名 raise.png、contact.png、rebound.png、closed.png。必须具有相同画布；每帧保留自身Alpha命中区域，共享固定渲染几何和地面锚点。素材缺失时回退静态待机和手动计数。
+- 敲击动画不会写入时间记录，内部换帧不会重复保存数据文件。人物素材依旧不包含在公开仓库中。

@@ -14,6 +14,8 @@ function loadExtraAssets(root,nativeImage){
  const files=['01_prepare','02_takeoff','apex_open','apex_half','apex_closed','04_descend','05_land','06_settle','celebrate'];
  const sequence=names.map((name,i)=>({name,...load('assets/character/completion/'+files[i]+'.png')}));
  if(sequence.every(s=>s.image)&&sequence.every(s=>JSON.stringify(s.image.getSize())===JSON.stringify(sequence[0].image.getSize())))result.completion=sequence;
+ const woodfish=['raise','contact','rebound','closed'].map(name=>({name,...load('assets/character/woodfish/'+name+'.png')}));
+ if(woodfish.every(f=>f.image)&&woodfish.every(f=>JSON.stringify(f.image.getSize())===JSON.stringify(woodfish[0].image.getSize())))result.woodfish=woodfish;
  return result;
 }
 module.exports={loadExtraAssets};

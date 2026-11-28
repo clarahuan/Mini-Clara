@@ -11,12 +11,16 @@ const {groundAnchor,placeAtAnchor}=require('./pose-state');
 const productivity=require('./productivity');
 const {loadExtraAssets}=require('./extra-assets');
 const {taskPose,completionSteps}=require('./activity');
+const {WoodfishAction}=require('./woodfish-action');
 app.setName('Mini Clara');
 if (process.env.CLARA_DATA_DIR) app.setPath('userData', process.env.CLARA_DATA_DIR);
 let pet, panel, quick, tray, store, timer, hitTimer, drag = null, geometry, quitting = false;
 let shapeAlpha, shapeKey = '', speechExpiry, petLayout, applyingLayout=false, resizeRepair, character;
 let poses, currentPose='standing';
 let idleMode='standing',actionMenu=false,woodfishCount=0,completionIndex=-1,completionTimer;
+let woodfishFrame='raise';
+const woodfish=new WoodfishAction({render:frame=>{woodfishFrame=frame;broadcast();},impact:()=>{woodfishCount++;}});
+function stopWoodfish(){woodfish.cancel();woodfishFrame='raise';}
 function stopCompletion(){clearTimeout(completionTimer);completionIndex=-1;if(pet&&!pet.isDestroyed()&&store)pet.setAlwaysOnTop(!!store.data.settings.top,store.data.settings.top?'screen-saver':'normal');}
 function playCompletion(){
  stopCompletion();if(!poses?.prepare||!store.data.settings.animation||!pet.isVisible())return;
@@ -31,7 +35,7 @@ const startedFingerprint=runtimeFingerprint();
 const webPreferences = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true };
 function protect(w) { w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', e => e.preventDefault()); w.webContents.on('render-process-gone', (_, d) => fs.appendFileSync(path.join(store.dir, 'errors.log'), JSON.stringify(d) + '\n')); }
 function persist() { if(timer.active&&!timer.active.categoryId)timer.active.categoryId=store.data.categoryDetails?.find(c=>c.name===timer.active.category)?.id;timer.checkpoint(); store.data.active = timer.active; store.save(); }
-function state() { return { appVersion:app.getVersion(), speech:completionIndex>=0?'任务完成！辛苦啦，休息一下吧。':undefined,idleMode,actionMenu,woodfishCount,celebrating:completionIndex>=0,availablePoses:Object.keys(poses), settings: store.data.settings, categories: store.data.categories, categoryDetails:store.data.categoryDetails,lastTasks:store.data.lastTasks,completedTask:store.data.completedTask,canUndoDelete:!!undoDelete, active: timer.snapshot(), characterState: characterState(timer.active, drag ? 'dragged' : null), character, records: store.data.records, dataDir: store.dir, warning: store.warning, geometry, petLayout, visible: pet.isVisible() }; }
+function state() { return { appVersion:app.getVersion(),woodfishStriking:woodfish.busy,woodfishAvailable:!!poses?.woodfish, speech:completionIndex>=0?'任务完成！辛苦啦，休息一下吧。':undefined,idleMode,actionMenu,woodfishCount,celebrating:completionIndex>=0,availablePoses:Object.keys(poses), settings: store.data.settings, categories: store.data.categories, categoryDetails:store.data.categoryDetails,lastTasks:store.data.lastTasks,completedTask:store.data.completedTask,canUndoDelete:!!undoDelete, active: timer.snapshot(), characterState: characterState(timer.active, drag ? 'dragged' : null), character, records: store.data.records, dataDir: store.dir, warning: store.warning, geometry, petLayout, visible: pet.isVisible() }; }
 function updateBubblePosition(){if(!petLayout||!pet)return;const b=pet.getBounds(),c=petLayout.character;const area=screen.getDisplayNearestPoint({x:Math.round(b.x+c.x+c.width/2),y:Math.round(b.y+c.y+c.height/2)}).workArea;petLayout.bubble=positionBubble(petLayout,b,area,actionMenu||idleMode==='woodfish'&&!timer.active?112:timer.active&&store.data.settings.bubble?112:52);
  if(actionMenu||idleMode==='woodfish'&&!timer.active){const r=petLayout.bubble;const left=c.x-r.width-10;const x=b.x+left>=area.x+4?left:c.x+c.width+10;r.x=Math.round(Math.max(area.x+4-b.x,Math.min(x,area.x+area.width-4-b.x-r.width)));r.y=Math.round(Math.max(area.y+4-b.y,Math.min(c.y+c.height/2-r.height/2,area.y+area.height-4-b.y-r.height)));}}
 function refreshShape() {
@@ -44,14 +48,14 @@ function setSpeechDuration(ms) { speechUntil=Date.now()+ms;clearTimeout(speechEx
 function syncPose(){
  if(!poses||!petLayout||!pet)return false;
  let desired=drag?.pose;
- if(!desired){if(completionIndex>=0)desired=completionSteps[completionIndex][0];else if(timer.active?.status==='running')desired=taskPose(timer.active,store.data.categoryDetails);else if(timer.active)desired='standing';else desired=idleMode==='woodfish'?'standing':idleMode;}
+ if(!desired){if(completionIndex>=0)desired=completionSteps[completionIndex][0];else if(timer.active?.status==='running')desired=taskPose(timer.active,store.data.categoryDetails);else if(timer.active)desired='standing';else desired=idleMode==='woodfish'?({raise:'woodfish',contact:'woodfishContact',closed:'woodfishClosed',rebound:'woodfishRebound'}[woodfishFrame]):idleMode;}
  if(!poses[desired])desired='standing';if(desired===currentPose)return false;
  const anchor=groundAnchor(pet.getBounds(),petLayout),pose=poses[desired];currentPose=desired;shapeAlpha=pose.alpha;geometry=pose.geometry;character=pose.character;
  petLayout=createPetLayout(geometry,store.data.settings.height);const proposed=placeAtAnchor(anchor,petLayout),pos=clamp(proposed.x,proposed.y);
  applyingLayout=true;try{pet.setBounds({...pos,width:petLayout.width,height:petLayout.height});}finally{applyingLayout=false;}
  Object.assign(store.data.settings,pos);shapeKey='';return true;
 }
-function broadcast() { if(syncPose()&&completionIndex<0)persist();refreshShape();for (const w of [pet, panel,quick]) if (w && !w.isDestroyed()) w.webContents.send('state', state()); }
+function broadcast() { const previousPose=currentPose;if(syncPose()&&completionIndex<0&&!(previousPose.startsWith('woodfish')&&currentPose.startsWith('woodfish')))persist();refreshShape();for (const w of [pet, panel,quick]) if (w && !w.isDestroyed()) w.webContents.send('state', state()); }
 function openQuick(){if(quick&&!quick.isDestroyed()){quick.show();quick.focus();return;}quick=new BrowserWindow({width:450,height:650,minWidth:400,minHeight:500,title:'Mini Clara · 快捷计时',backgroundColor:'#f6f3ec',autoHideMenuBar:true,webPreferences});protect(quick);quick.loadFile(path.join(__dirname,'ui/panel.html'),{query:{quick:'1'}});quick.on('closed',()=>quick=null);}
 function clamp(x,y){const c=petLayout.character;const a=screen.getDisplayNearestPoint({x:Math.round(x+c.x+c.width/2),y:Math.round(y+c.y+c.height/2)}).workArea;return constrainPosition({x,y},a,c);}
 function layout(reset = false) {
@@ -111,6 +115,14 @@ else {
   if(loaded.readingImage){const readAlpha=alphaGeometry(loaded.readingImage),readGeometry={...readAlpha,referenceVisibleHeight:geometry.visibleHeight,scaleAdjustment:1.2};delete readGeometry.bitmap;poses.reading={alpha:readAlpha,geometry:readGeometry,character:loaded.readingCharacter};}
   const extra=loadExtraAssets(root,nativeImage);
   for(const name of ['coding','lying'])if(extra[name]){const a=alphaGeometry(extra[name].image),g={...a,referenceVisibleHeight:geometry.visibleHeight,scaleAdjustment:name==='coding'?1.2:1};delete g.bitmap;poses[name]={alpha:a,geometry:g,character:extra[name].character};}
+  if(extra.woodfish){
+   const all=extra.woodfish.map(f=>({...f,alpha:alphaGeometry(f.image)}));
+   const union={...all[0].alpha,left:Math.min(...all.map(f=>f.alpha.left)),right:Math.max(...all.map(f=>f.alpha.right)),top:Math.min(...all.map(f=>f.alpha.top)),bottom:Math.max(...all.map(f=>f.alpha.bottom))};union.visibleHeight=union.bottom-union.top+1;
+   const g={...union,referenceVisibleHeight:geometry.visibleHeight,scaleAdjustment:1.2};delete g.bitmap;
+   const preload=all.map(f=>'../../'+f.file);for(const pose of Object.values(poses))pose.character.preload=[...(pose.character.preload||[]),...preload];
+   const keys={raise:'woodfish',contact:'woodfishContact',closed:'woodfishClosed',rebound:'woodfishRebound'};
+   for(const f of all)poses[keys[f.name]]={alpha:f.alpha,geometry:g,character:{pose:'woodfish',woodfishFrame:f.name,open:'../../'+f.file,blinkAvailable:false,preload}};
+  }
   if(extra.completion){
    const all=extra.completion.map(f=>({...f,alpha:alphaGeometry(f.image)}));
    const union={...all[0].alpha,left:Math.min(...all.map(f=>f.alpha.left)),right:Math.max(...all.map(f=>f.alpha.right)),top:Math.min(...all.map(f=>f.alpha.top)),bottom:Math.max(...all.map(f=>f.alpha.bottom))};union.visibleHeight=union.bottom-union.top+1;
@@ -122,7 +134,7 @@ else {
   protect(pet); pet.setMenu(null); layout(); pet.loadFile(path.join(__dirname,'ui/pet.html'));
   pet.once('ready-to-show', () => { pet.showInactive(); pet.setAlwaysOnTop(!!store.data.settings.top, store.data.settings.top ? 'screen-saver' : 'normal'); broadcast(); });
   pet.on('show', () => {pet.setAlwaysOnTop(!!store.data.settings.top, store.data.settings.top ? 'screen-saver' : 'normal');broadcast();});
-  pet.on('hide',()=>{stopCompletion();actionMenu=false;broadcast();});
+  pet.on('hide',()=>{stopWoodfish();stopCompletion();actionMenu=false;broadcast();});
   pet.on('maximize',()=>{pet.unmaximize();layout();});
   pet.on('resize',()=>{if(applyingLayout)return;clearTimeout(resizeRepair);resizeRepair=setTimeout(()=>{if(!pet.isDestroyed())layout();},40);});
   pet.on('close', e => { if (!quitting) { e.preventDefault(); pet.hide(); } });
@@ -132,7 +144,7 @@ else {
   // Native shape lets Windows route transparent-region clicks immediately.
   // No idle cursor polling; cursor tracking runs only during an active drag.
   setSpeechDuration(5000);
-  for(const event of ['suspend','lock-screen']) powerMonitor.on(event, () => { timer.pause(event); persist(); broadcast(); });
+  for(const event of ['suspend','lock-screen']) powerMonitor.on(event, () => { stopWoodfish();timer.pause(event); persist(); broadcast(); });
   screen.on('display-metrics-changed', () => { layout(); persist(); });
   screen.on('display-removed', () => { layout(true); persist(); });
   setInterval(() => { if(timer.active?.status==='running'){persist();broadcast();} },1000*15);
@@ -153,22 +165,23 @@ ipcMain.handle('clara', async (event, action, p) => {
    case 'completion-dismiss': store.data.completedTask=null;persist();break;
    case 'menu': menu().popup({window:pet}); break;
    case 'speak': setSpeechDuration(5000); break;
-   case 'actions-toggle': if(timer.active){actionMenu=false;setSpeechDuration(5000);break;}actionMenu=!actionMenu;setSpeechDuration(5000);break;
-   case 'idle-mode': if(timer.active)throw Error('请先结束当前计时，再切换自由动作');if(!['standing','reading','coding','lying','woodfish'].includes(p))throw Error('动作无效');if(p!=='woodfish'&&!poses[p])throw Error('该动作素材尚未就绪');stopCompletion();idleMode=p;actionMenu=false;break;
-   case 'woodfish-hit': if(timer.active||idleMode!=='woodfish')throw Error('请先选择敲木鱼');woodfishCount++;break;
-   case 'drag-start': stopCompletion();actionMenu=false;if(!store.data.settings.locked){const point=p&&Number.isFinite(p.x)&&Number.isFinite(p.y)?{x:p.x,y:p.y}:screen.getCursorScreenPoint();drag={point,bounds:pet.getBounds(),pose:currentPose};clearInterval(hitTimer);hitTimer=setInterval(moveDrag,16);moveDrag();} break;
+   case 'actions-toggle': stopWoodfish();if(timer.active){actionMenu=false;setSpeechDuration(5000);break;}actionMenu=!actionMenu;setSpeechDuration(5000);break;
+   case 'idle-mode': if(timer.active)throw Error('请先结束当前计时，再切换自由动作');if(!['standing','reading','coding','lying','woodfish'].includes(p))throw Error('动作无效');if(p!=='woodfish'&&!poses[p])throw Error('该动作素材尚未就绪');stopWoodfish();stopCompletion();idleMode=p;actionMenu=false;break;
+   case 'woodfish-hit': if(timer.active||idleMode!=='woodfish'||actionMenu||drag||!pet.isVisible())throw Error('请先选择敲木鱼');if(!woodfish.strike({animate:!!poses.woodfish&&store.data.settings.animation&&p?.animate!==false,closed:(woodfishCount+1)%5===0}))throw Error('等木槌回弹后再敲');break;
+   case 'drag-start': stopWoodfish();stopCompletion();actionMenu=false;if(!store.data.settings.locked){const point=p&&Number.isFinite(p.x)&&Number.isFinite(p.y)?{x:p.x,y:p.y}:screen.getCursorScreenPoint();drag={point,bounds:pet.getBounds(),pose:currentPose};clearInterval(hitTimer);hitTimer=setInterval(moveDrag,16);moveDrag();} break;
    case 'drag-end': if(drag){moveDrag();drag=null;clearInterval(hitTimer);const {x,y}=pet.getBounds();Object.assign(store.data.settings,{x,y});persist();}break;
-   case 'start': if(!p||!store.data.categories.includes(p.category))throw Error('分类无效');stopCompletion();actionMenu=false;timer.start(p);store.data.completedTask=null;productivity.rememberTask(store.data,p);persist();break;
+   case 'start': if(!p||!store.data.categories.includes(p.category))throw Error('分类无效');stopWoodfish();stopCompletion();actionMenu=false;timer.start(p);store.data.completedTask=null;productivity.rememberTask(store.data,p);persist();break;
    case 'record-edit': productivity.updateRecord(store.data,p);persist();break;
    case 'category-save': productivity.saveCategory(store.data,p);persist();break;
    case 'category-move': productivity.moveCategory(store.data,p);persist();break;
-   case 'repeat': {const task=store.data.completedTask||store.data.lastTasks[0];if(!task)throw Error('没有可继续的任务');stopCompletion();actionMenu=false;timer.start(task);store.data.completedTask=null;productivity.rememberTask(store.data,task);persist();break;}
-   case 'break-start': {if(!Number.isFinite(p)||p<1||p>120)throw Error('休息时长应为1–120分钟');const category=store.data.categoryDetails.find(c=>c.id===store.data.restCategoryId);if(!category)throw Error('请先创建休息分类');stopCompletion();actionMenu=false;timer.start({name:'休息一下',category:category.name,mode:'countdown',minutes:p});persist();break;}
+   case 'repeat': {const task=store.data.completedTask||store.data.lastTasks[0];if(!task)throw Error('没有可继续的任务');stopWoodfish();stopCompletion();actionMenu=false;timer.start(task);store.data.completedTask=null;productivity.rememberTask(store.data,task);persist();break;}
+   case 'break-start': {if(!Number.isFinite(p)||p<1||p>120)throw Error('休息时长应为1–120分钟');const category=store.data.categoryDetails.find(c=>c.id===store.data.restCategoryId);if(!category)throw Error('请先创建休息分类');stopWoodfish();stopCompletion();actionMenu=false;timer.start({name:'休息一下',category:category.name,mode:'countdown',minutes:p});persist();break;}
    case 'pause': timer.pause();persist();break;
    case 'resume': timer.resume();persist();break;
    case 'finish': finish();break;
    case 'cancel': if((await dialog.showMessageBox({type:'question',buttons:['保留','放弃'],defaultId:0,cancelId:0,message:'放弃当前任务？不会保存本次记录。'})).response===1){timer.active=null;persist();}break;
    case 'settings': {
+    if(p?.animation===false)stopWoodfish();
     if(!p||typeof p!=='object')throw Error('设置无效');
     for(const key of ['top','locked','animation','bubble']) if(typeof p[key]==='boolean')store.data.settings[key]=p[key];
     if(Number.isFinite(p.height))store.data.settings.height=Math.round(Math.max(100,Math.min(400,p.height)));
@@ -190,5 +203,5 @@ ipcMain.handle('clara', async (event, action, p) => {
   broadcast();return {ok:true};
  }catch(error){return {error:error.message};}
 });
-app.on('before-quit', () => { quitting=true;stopCompletion();clearInterval(hitTimer);if(timer&&store){timer.pause('exit');if(pet&&!pet.isDestroyed())syncPose();persist();} });
+app.on('before-quit', () => { quitting=true;stopWoodfish();stopCompletion();clearInterval(hitTimer);if(timer&&store){timer.pause('exit');if(pet&&!pet.isDestroyed())syncPose();persist();} });
 app.on('window-all-closed', () => {});
