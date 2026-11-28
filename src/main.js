@@ -7,36 +7,48 @@ const { characterState } = require('./character-state');
 const { buildShape } = require('./window-shape');
 const {createPetLayout,constrainPosition,positionBubble}=require('./pet-layout');
 const {loadCharacterAssets}=require('./character-assets');
-const {selectPose,groundAnchor,placeAtAnchor}=require('./pose-state');
+const {groundAnchor,placeAtAnchor}=require('./pose-state');
 const productivity=require('./productivity');
+const {loadExtraAssets}=require('./extra-assets');
+const {taskPose,completionSteps}=require('./activity');
 app.setName('Mini Clara');
 if (process.env.CLARA_DATA_DIR) app.setPath('userData', process.env.CLARA_DATA_DIR);
 let pet, panel, quick, tray, store, timer, hitTimer, drag = null, geometry, quitting = false;
 let shapeAlpha, shapeKey = '', speechExpiry, petLayout, applyingLayout=false, resizeRepair, character;
 let poses, currentPose='standing';
+let idleMode='standing',actionMenu=false,woodfishCount=0,completionIndex=-1,completionTimer;
+function stopCompletion(){clearTimeout(completionTimer);completionIndex=-1;}
+function playCompletion(){
+ stopCompletion();if(!poses?.prepare||!store.data.settings.animation||!pet.isVisible())return;
+ let index=0;
+ const next=()=>{if(timer.active||!pet.isVisible()||!store.data.settings.animation){stopCompletion();broadcast();return;}if(index>=completionSteps.length){stopCompletion();broadcast();return;}completionIndex=index++;broadcast();completionTimer=setTimeout(next,completionSteps[completionIndex][1]);};next();
+}
 let undoDelete=null,undoExpiry;
 const root = path.join(__dirname, '..');
 const webPreferences = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true };
 function protect(w) { w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', e => e.preventDefault()); w.webContents.on('render-process-gone', (_, d) => fs.appendFileSync(path.join(store.dir, 'errors.log'), JSON.stringify(d) + '\n')); }
 function persist() { if(timer.active&&!timer.active.categoryId)timer.active.categoryId=store.data.categoryDetails?.find(c=>c.name===timer.active.category)?.id;timer.checkpoint(); store.data.active = timer.active; store.save(); }
-function state() { return { settings: store.data.settings, categories: store.data.categories, categoryDetails:store.data.categoryDetails,lastTasks:store.data.lastTasks,completedTask:store.data.completedTask,canUndoDelete:!!undoDelete, active: timer.snapshot(), characterState: characterState(timer.active, drag ? 'dragged' : null), character, records: store.data.records, dataDir: store.dir, warning: store.warning, geometry, petLayout, visible: pet.isVisible() }; }
-function updateBubblePosition(){if(!petLayout||!pet)return;const b=pet.getBounds(),c=petLayout.character;const area=screen.getDisplayNearestPoint({x:Math.round(b.x+c.x+c.width/2),y:Math.round(b.y+c.y+c.height/2)}).workArea;petLayout.bubble=positionBubble(petLayout,b,area,timer.active&&store.data.settings.bubble?112:52);}
+function state() { return { speech:completionIndex>=0?'任务完成！辛苦啦，休息一下吧。':undefined,idleMode,actionMenu,woodfishCount,celebrating:completionIndex>=0,availablePoses:Object.keys(poses), settings: store.data.settings, categories: store.data.categories, categoryDetails:store.data.categoryDetails,lastTasks:store.data.lastTasks,completedTask:store.data.completedTask,canUndoDelete:!!undoDelete, active: timer.snapshot(), characterState: characterState(timer.active, drag ? 'dragged' : null), character, records: store.data.records, dataDir: store.dir, warning: store.warning, geometry, petLayout, visible: pet.isVisible() }; }
+function updateBubblePosition(){if(!petLayout||!pet)return;const b=pet.getBounds(),c=petLayout.character;const area=screen.getDisplayNearestPoint({x:Math.round(b.x+c.x+c.width/2),y:Math.round(b.y+c.y+c.height/2)}).workArea;petLayout.bubble=positionBubble(petLayout,b,area,actionMenu||idleMode==='woodfish'&&!timer.active?112:timer.active&&store.data.settings.bubble?112:52);
+ if(actionMenu||idleMode==='woodfish'&&!timer.active){const r=petLayout.bubble;const left=c.x-r.width-10;const x=b.x+left>=area.x+4?left:c.x+c.width+10;r.x=Math.round(Math.max(area.x+4-b.x,Math.min(x,area.x+area.width-4-b.x-r.width)));r.y=Math.round(Math.max(area.y+4-b.y,Math.min(c.y+c.height/2-r.height/2,area.y+area.height-4-b.y-r.height)));}}
 function refreshShape() {
   if(!pet || pet.isDestroyed() || !shapeAlpha)return;
-  const b=pet.getBounds(),bubble=!!(timer.active&&store.data.settings.bubble)||Date.now()<speechUntil;
+  const b=pet.getBounds(),bubble=actionMenu||idleMode==='woodfish'&&!timer.active||!!(timer.active&&store.data.settings.bubble)||Date.now()<speechUntil;
   updateBubblePosition();const key=[b.width,b.height,store.data.settings.height,bubble,petLayout.bubble.x,petLayout.bubble.y,petLayout.bubble.height].join(':');if(key===shapeKey)return;
   pet.setShape(buildShape(shapeAlpha,b,store.data.settings.height,bubble,petLayout));shapeKey=key;
 }
 function setSpeechDuration(ms) { speechUntil=Date.now()+ms;clearTimeout(speechExpiry);speechExpiry=setTimeout(refreshShape,ms+20);refreshShape(); }
 function syncPose(){
  if(!poses||!petLayout||!pet)return false;
- const desired=selectPose(timer.active,!!poses.reading,drag,store.data.readingCategoryIds);if(desired===currentPose)return false;
+ let desired=drag?.pose;
+ if(!desired){if(completionIndex>=0)desired=completionSteps[completionIndex][0];else if(timer.active?.status==='running')desired=taskPose(timer.active,store.data.categoryDetails);else if(timer.active)desired='standing';else desired=idleMode==='woodfish'?'standing':idleMode;}
+ if(!poses[desired])desired='standing';if(desired===currentPose)return false;
  const anchor=groundAnchor(pet.getBounds(),petLayout),pose=poses[desired];currentPose=desired;shapeAlpha=pose.alpha;geometry=pose.geometry;character=pose.character;
  petLayout=createPetLayout(geometry,store.data.settings.height);const proposed=placeAtAnchor(anchor,petLayout),pos=clamp(proposed.x,proposed.y);
  applyingLayout=true;try{pet.setBounds({...pos,width:petLayout.width,height:petLayout.height});}finally{applyingLayout=false;}
  Object.assign(store.data.settings,pos);shapeKey='';return true;
 }
-function broadcast() { if(syncPose())persist();refreshShape();for (const w of [pet, panel,quick]) if (w && !w.isDestroyed()) w.webContents.send('state', state()); }
+function broadcast() { if(syncPose()&&completionIndex<0)persist();refreshShape();for (const w of [pet, panel,quick]) if (w && !w.isDestroyed()) w.webContents.send('state', state()); }
 function openQuick(){if(quick&&!quick.isDestroyed()){quick.show();quick.focus();return;}quick=new BrowserWindow({width:450,height:650,minWidth:400,minHeight:500,title:'Mini Clara · 快捷计时',backgroundColor:'#f6f3ec',autoHideMenuBar:true,webPreferences});protect(quick);quick.loadFile(path.join(__dirname,'ui/panel.html'),{query:{quick:'1'}});quick.on('closed',()=>quick=null);}
 function clamp(x,y){const c=petLayout.character;const a=screen.getDisplayNearestPoint({x:Math.round(x+c.x+c.width/2),y:Math.round(y+c.y+c.height/2)}).workArea;return constrainPosition({x,y},a,c);}
 function layout(reset = false) {
@@ -56,7 +68,7 @@ function openPanel() {
 }
 function toggle() { if (pet.isVisible()) pet.hide(); else pet.showInactive(); broadcast(); }
 function moveDrag() { if(!drag)return;const p=screen.getCursorScreenPoint();const pos=clamp(drag.bounds.x+p.x-drag.point.x,drag.bounds.y+p.y-drag.point.y);pet.setPosition(pos.x,pos.y);const old=JSON.stringify(petLayout.bubble);refreshShape();if(old!==JSON.stringify(petLayout.bubble))broadcast(); }
-function finish() { if (!timer.active) return; const r = timer.finish(); r.deviceId = store.data.deviceId;r.categoryId=store.data.categoryDetails.find(c=>c.name===r.category)?.id;const task={name:r.name,category:r.category,mode:r.mode,minutes:r.targetMs?r.targetMs/60000:25};if(r.categoryId!==store.data.restCategoryId)store.data.focusTask=task;store.data.completedTask=r.categoryId===store.data.restCategoryId?(store.data.focusTask||task):task;store.data.records.unshift(r); persist(); broadcast();if(!process.env.CLARA_SMOKE)openQuick(); }
+function finish() { if (!timer.active) return; const r = timer.finish(); r.deviceId = store.data.deviceId;r.categoryId=store.data.categoryDetails.find(c=>c.name===r.category)?.id;const task={name:r.name,category:r.category,mode:r.mode,minutes:r.targetMs?r.targetMs/60000:25};if(r.categoryId!==store.data.restCategoryId)store.data.focusTask=task;store.data.completedTask=r.categoryId===store.data.restCategoryId?(store.data.focusTask||task):task;store.data.records.unshift(r); persist();actionMenu=false;idleMode='standing';setSpeechDuration(6500);playCompletion();broadcast();if(!process.env.CLARA_SMOKE)setTimeout(()=>{if(!timer.active)openQuick();},completionIndex>=0?1750:0); }
 function menu() { return Menu.buildFromTemplate([
   { label: '打开时间手账 / 设置', click: openPanel },
   { label:'快速开始计时',enabled:!timer.active,click:openQuick },
@@ -88,11 +100,20 @@ else {
   const alpha = alphaGeometry(image); shapeAlpha=alpha;geometry = { ...alpha }; delete geometry.bitmap;
   poses={standing:{alpha,geometry,character}};
   if(loaded.readingImage){const readAlpha=alphaGeometry(loaded.readingImage),readGeometry={...readAlpha,referenceVisibleHeight:geometry.visibleHeight,scaleAdjustment:1.2};delete readGeometry.bitmap;poses.reading={alpha:readAlpha,geometry:readGeometry,character:loaded.readingCharacter};}
+  const extra=loadExtraAssets(root,nativeImage);
+  for(const name of ['coding','lying'])if(extra[name]){const a=alphaGeometry(extra[name].image),g={...a,referenceVisibleHeight:geometry.visibleHeight,scaleAdjustment:name==='coding'?1.2:1};delete g.bitmap;poses[name]={alpha:a,geometry:g,character:extra[name].character};}
+  if(extra.completion){
+   const all=extra.completion.map(f=>({...f,alpha:alphaGeometry(f.image)}));
+   const union={...all[0].alpha,left:Math.min(...all.map(f=>f.alpha.left)),right:Math.max(...all.map(f=>f.alpha.right)),top:Math.min(...all.map(f=>f.alpha.top)),bottom:Math.max(...all.map(f=>f.alpha.bottom))};union.visibleHeight=union.bottom-union.top+1;
+   const g={...union,referenceVisibleHeight:geometry.visibleHeight};delete g.bitmap;
+   const preload=all.map(f=>'../../'+f.file);for(const pose of Object.values(poses))pose.character.preload=[...(pose.character.preload||[]),...preload];
+   for(const f of all)poses[f.name]={alpha:f.alpha,geometry:g,character:{pose:f.name,open:'../../'+f.file,blinkAvailable:false,preload}};
+  }
   pet = new BrowserWindow({ width:300,height:472,transparent:true,frame:false,resizable:false,maximizable:false,fullscreenable:false,skipTaskbar:true,alwaysOnTop:true,show:false,hasShadow:false,webPreferences });
   protect(pet); pet.setMenu(null); layout(); pet.loadFile(path.join(__dirname,'ui/pet.html'));
   pet.once('ready-to-show', () => { pet.showInactive(); pet.setAlwaysOnTop(!!store.data.settings.top, store.data.settings.top ? 'screen-saver' : 'normal'); broadcast(); });
   pet.on('show', () => {pet.setAlwaysOnTop(!!store.data.settings.top, store.data.settings.top ? 'screen-saver' : 'normal');broadcast();});
-  pet.on('hide',broadcast);
+  pet.on('hide',()=>{stopCompletion();actionMenu=false;broadcast();});
   pet.on('maximize',()=>{pet.unmaximize();layout();});
   pet.on('resize',()=>{if(applyingLayout)return;clearTimeout(resizeRepair);resizeRepair=setTimeout(()=>{if(!pet.isDestroyed())layout();},40);});
   pet.on('close', e => { if (!quitting) { e.preventDefault(); pet.hide(); } });
@@ -123,14 +144,17 @@ ipcMain.handle('clara', async (event, action, p) => {
    case 'completion-dismiss': store.data.completedTask=null;persist();break;
    case 'menu': menu().popup({window:pet}); break;
    case 'speak': setSpeechDuration(5000); break;
-   case 'drag-start': if(!store.data.settings.locked){const point=p&&Number.isFinite(p.x)&&Number.isFinite(p.y)?{x:p.x,y:p.y}:screen.getCursorScreenPoint();drag={point,bounds:pet.getBounds(),pose:currentPose};clearInterval(hitTimer);hitTimer=setInterval(moveDrag,16);moveDrag();} break;
+   case 'actions-toggle': actionMenu=!actionMenu;setSpeechDuration(5000);break;
+   case 'idle-mode': if(timer.active)throw Error('请先结束当前计时，再切换自由动作');if(!['standing','reading','coding','lying','woodfish'].includes(p))throw Error('动作无效');if(p!=='woodfish'&&!poses[p])throw Error('该动作素材尚未就绪');stopCompletion();idleMode=p;actionMenu=false;break;
+   case 'woodfish-hit': if(timer.active||idleMode!=='woodfish')throw Error('请先选择敲木鱼');woodfishCount++;break;
+   case 'drag-start': stopCompletion();actionMenu=false;if(!store.data.settings.locked){const point=p&&Number.isFinite(p.x)&&Number.isFinite(p.y)?{x:p.x,y:p.y}:screen.getCursorScreenPoint();drag={point,bounds:pet.getBounds(),pose:currentPose};clearInterval(hitTimer);hitTimer=setInterval(moveDrag,16);moveDrag();} break;
    case 'drag-end': if(drag){moveDrag();drag=null;clearInterval(hitTimer);const {x,y}=pet.getBounds();Object.assign(store.data.settings,{x,y});persist();}break;
-   case 'start': if(!p||!store.data.categories.includes(p.category))throw Error('分类无效');timer.start(p);store.data.completedTask=null;productivity.rememberTask(store.data,p);persist();break;
+   case 'start': if(!p||!store.data.categories.includes(p.category))throw Error('分类无效');stopCompletion();actionMenu=false;timer.start(p);store.data.completedTask=null;productivity.rememberTask(store.data,p);persist();break;
    case 'record-edit': productivity.updateRecord(store.data,p);persist();break;
    case 'category-save': productivity.saveCategory(store.data,p);persist();break;
    case 'category-move': productivity.moveCategory(store.data,p);persist();break;
-   case 'repeat': {const task=store.data.completedTask||store.data.lastTasks[0];if(!task)throw Error('没有可继续的任务');timer.start(task);store.data.completedTask=null;productivity.rememberTask(store.data,task);persist();break;}
-   case 'break-start': {if(!Number.isFinite(p)||p<1||p>120)throw Error('休息时长应为1–120分钟');const category=store.data.categoryDetails.find(c=>c.id===store.data.restCategoryId);if(!category)throw Error('请先创建休息分类');timer.start({name:'休息一下',category:category.name,mode:'countdown',minutes:p});persist();break;}
+   case 'repeat': {const task=store.data.completedTask||store.data.lastTasks[0];if(!task)throw Error('没有可继续的任务');stopCompletion();actionMenu=false;timer.start(task);store.data.completedTask=null;productivity.rememberTask(store.data,task);persist();break;}
+   case 'break-start': {if(!Number.isFinite(p)||p<1||p>120)throw Error('休息时长应为1–120分钟');const category=store.data.categoryDetails.find(c=>c.id===store.data.restCategoryId);if(!category)throw Error('请先创建休息分类');stopCompletion();actionMenu=false;timer.start({name:'休息一下',category:category.name,mode:'countdown',minutes:p});persist();break;}
    case 'pause': timer.pause();persist();break;
    case 'resume': timer.resume();persist();break;
    case 'finish': finish();break;
@@ -157,5 +181,5 @@ ipcMain.handle('clara', async (event, action, p) => {
   broadcast();return {ok:true};
  }catch(error){return {error:error.message};}
 });
-app.on('before-quit', () => { quitting=true;clearInterval(hitTimer);if(timer&&store){timer.pause('exit');if(pet&&!pet.isDestroyed())syncPose();persist();} });
+app.on('before-quit', () => { quitting=true;stopCompletion();clearInterval(hitTimer);if(timer&&store){timer.pause('exit');if(pet&&!pet.isDestroyed())syncPose();persist();} });
 app.on('window-all-closed', () => {});

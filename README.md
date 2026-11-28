@@ -1,4 +1,4 @@
-# Mini Clara · V0.2.0
+# Mini Clara · V0.3.0
 
 你的 Windows 桌面陪伴与本地时间手账。使用已确认的人物母版，无云端服务、无 AI API。
 
@@ -21,7 +21,7 @@ npm start
 
 ## 使用
 
-- 左键点击人物显示台词；按住并移动鼠标拖动。锁定位置后不再移动。
+- 轻击人物打开动作气泡，优先显示在左侧，靠左边缘时改到右侧；按住并移动鼠标拖动。锁定位置后不再移动。
 - 右键人物或托盘可调整尺寸、置顶、锁定、重置位置、显示／隐藏及退出。
 - 设置页可调整 100–400 逻辑像素的可见高度，提供 120、200、280 三档快捷值；点击保存生效。
 - 设置中的“人物动画（呼吸、眨眼）”可同时关闭呼吸和眨眼；计时气泡也可单独关闭。
@@ -101,7 +101,7 @@ assets/character/master/ 私人人物母版运行副本
 tests/                   单元与 Electron 集成测试
 ```
 
-逻辑状态可以区分待机、学习、编程、写字和休息，拖动临时覆盖任务。当前已有自然站立、站立眨眼与静态阅读姿势。编程、写字等尚未有专属素材；没有走路或翻页动画。姿势和眨眼显示不改变当前任务或计时数据。
+当前有站立及阅读眨眼、Coding 静态姿势、任务完成跳跃序列。没有走路、打字手部循环或翻页动画。姿势和眨眼显示不改变计时数据。
 
 ## 开发与验证
 
@@ -112,6 +112,7 @@ node node_modules/electron/cli.js tests/electron-blink.js
 node node_modules/electron/cli.js tests/electron-reading.js
 node node_modules/electron/cli.js tests/electron-blink.js --reading
 node node_modules/electron/cli.js tests/electron-productivity.js
+node node_modules/electron/cli.js tests/electron-activities.js
 ```
 
 集成测试会创建本项目的测试窗口，并执行真实一分钟倒计时，约需 70 秒。每次使用独立的测试数据目录；运行前确保没有同一测试实例。完整报告和 `--quick` 快速报告分别保存，快速报告不声称执行了一分钟倒计时。CSV/JSON 测试实际写文件并恢复备份，但用测试替身代替文件选择对话框。报告与人物渲染截图存于 `test-results/`。
@@ -134,3 +135,13 @@ Electron 官方参考：[BrowserWindow](https://www.electronjs.org/docs/latest/a
 - 本地数据新增 categoryDetails、lastTasks 和完成任务提示等字段，原有 category 名称与记录字段保留；启动时只做兼容迁移。更新前已备份个人数据。
 - 连续任务的检查点合并为一个工作段，暂停继续才新增段；15 秒一次的异常恢复保障保持不变。
 - 阅读眨眼需另放 `clara_study_read_blink_half_v1.png` 与 `clara_study_read_blink_closed_v1.png` 到 `assets/character/studying/`。缺帧时仍可静态阅读。
+
+## V0.3 场景与自由动作
+
+- 默认编程开发、Vibe Coding、嵌入式学习、家教备课、实习准备使用 Coding；专业课学习、英语学习、阅读、思维训练使用阅读；其他分类待机。人物设置 → 分类编辑可为任意分类绑定动作，改名保留绑定。缺素材自动退回站立。
+- 手动结束、倒计时到期及休息倒计时到期均播放一次完成动画：准备、起跳、最高点睁眼/半闭/闭眼、下落、落地、收势、握拳，约1.6秒后恢复待机。开始新任务、隐藏、拖动或关闭动画会中断，记录保存不依赖动画成功。
+- 轻击后的自由动作包括待机、阅读、Coding、敲木鱼。计时期间先结束任务再切换，不会暗中暂停或更改记录。木鱼为站立人物旁的可点击矢量小木鱼，带敲击动效与本次运行计数；没有专属敲击人物图，不产生时长，不上传数据。
+- Coding 主图放 `assets/character/coding/clara_coding_open_v1.png`，可补 `clara_coding_half_v1.png`、`clara_coding_closed_v1.png`；全套尺寸、Alpha一致才启用眨眼。本机目前仅正常图。
+- 完成序列放 `assets/character/completion/`：`01_prepare.png`、`02_takeoff.png`、`apex_open.png`、`apex_half.png`、`apex_closed.png`、`04_descend.png`、`05_land.png`、`06_settle.png`、`celebrate.png`。使用相同画布和固定渲染几何，保留帧内腾空位移；不把每帧脚底重新对齐到地面。缺帧或画布不一致则跳过庆祝。
+- 躺平主图预留 `assets/character/lying/clara_lying_open_v1.png`，缺图时菜单显示待素材并禁用。自由动作和木鱼计数仅当前运行有效，重启回到待机。叉眼漫画主图可以保持静态表情和轻微呼吸；常规眼睛可另补 half/closed 帧。
+- 测试通过不代表真实多显示器/所有缩放已人工验证；当前完成动画使用有限关键帧，未做骨骼补间，源素材各帧的人物比例差异仍可能看出。
