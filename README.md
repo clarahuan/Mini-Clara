@@ -1,6 +1,6 @@
-# Mini Clara · V0.3.2
+# Mini Clara · V0.4.0
 
-你的 Windows 桌面陪伴与本地时间手账。使用已确认的人物母版，无云端服务、无 AI API。
+你的 Windows 桌面陪伴与时间手账。保留本地计时，可选择开启 Supabase 同步，在私人手机网页查看记录；不依赖 AI API。
 
 ## 启动
 
@@ -122,7 +122,7 @@ node node_modules/electron/cli.js tests/electron-woodfish.js
 
 使用 Electron 的 contextIsolation、sandbox、禁用 nodeIntegration，界面仅加载本地资源并有 CSP；IPC 校验发送窗口及输入，不暴露任意文件路径或命令执行。计时由主进程管理，不依赖窗口是否可见。
 
-后续优先完善多显示器与 DPI 验收，再扩充真实动作素材。完整统计、衣柜、自动监工、手机端、云同步与安装包尚未实现。云端当前仅有容量测算与建表草案，见 `supabase/README.md`，没有创建项目或上传数据。
+多显示器与 DPI 仍需进一步验收。手机网页与可选云同步已接入，见 `supabase/README.md`。手机遥控、手机独立计时、衣柜、自动监工与安装包尚未实现。
 
 Electron 官方参考：[BrowserWindow](https://www.electronjs.org/docs/latest/api/browser-window)、[powerMonitor](https://www.electronjs.org/docs/latest/api/power-monitor)。
 
@@ -162,3 +162,13 @@ Electron 官方参考：[BrowserWindow](https://www.electronjs.org/docs/latest/a
 - 动画设置关闭或系统偏好减少动态时，手动点击仍计数，保留静态抬槌图。未添加声音。
 - 本地素材放在 assets/character/woodfish/，文件名 raise.png、contact.png、rebound.png、closed.png。必须具有相同画布；每帧保留自身Alpha命中区域，共享固定渲染几何和地面锚点。素材缺失时回退静态待机和手动计数。
 - 敲击动画不会写入时间记录，内部换帧不会重复保存数据文件。人物素材依旧不包含在公开仓库中。
+
+## V0.4 手机手账与云同步
+
+手机网页：[Mini Clara 时间手账](https://mini-clara-journal.amicabledish5.chatgpt.site)。私人访问，网页与电脑使用同一个 Mini Clara 邮箱密码账号。
+
+首次在网页注册并验证邮箱，再在电脑「人物设置 → 云端同步与手机手账」登录、勾选确认并同步。未确认前不上传本机记录，本机计时始终保留。内置邮件服务仅支持 Supabase 组织成员邮箱。完整流程见 [云端说明](supabase/README.md)。
+
+已提供今日/近7天统计、分类分布、历史筛选、最近电脑状态、增量同步、断网重试、删除墓碑和版本冲突处理。手机遥控暂未开放。真实个人账号注册与首批同步由用户稍后完成，不声称个人记录已上传。
+
+开发网页：node scripts/build-mobile.cjs；手机界面测试 tests/electron-mobile.js，桌面同步界面测试 tests/electron-cloud.js，均使用独立合成认证数据。

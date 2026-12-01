@@ -9,3 +9,6 @@ DESKTOP_TEST_REPORT.md
 LOCAL_*.md
 .env
 .env.*
+
+# Sites working checkout; canonical webpage source is mobile-web/
+web-mobile/

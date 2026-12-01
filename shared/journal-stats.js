@@ -1,0 +1,8 @@
+(function(root,factory){if(typeof module==='object'&&module.exports)module.exports=factory();else root.ClaraStats=factory();})(typeof globalThis!=='undefined'?globalThis:this,()=>{
+ const dayKey=t=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t));
+ function shiftDay(day,offset){return new Date(Date.parse(day+'T12:00:00+08:00')+offset*86400000).toISOString().slice(0,10);}
+ function range(day){const start=Date.parse(day+'T00:00:00+08:00');return [start,start+86400000];}
+ function duration(record,day){const [start,end]=range(day),segments=record.segments?.length?record.segments:[{startedAt:record.startedAt,endedAt:record.endedAt,durationMs:record.effectiveDurationMs}];return segments.reduce((sum,s)=>{if(!Number.isFinite(s.startedAt)||!Number.isFinite(s.endedAt)||!Number.isFinite(s.durationMs)||s.endedAt<=s.startedAt)return sum;const overlap=Math.max(0,Math.min(end,s.endedAt)-Math.max(start,s.startedAt));return sum+overlap/(s.endedAt-s.startedAt)*Math.max(0,s.durationMs);},0);}
+ function summary(records,day){const rows=records.map(record=>({record,duration:duration(record,day)})).filter(r=>r.duration>0),categories=new Map();for(const row of rows){const key=row.record.categoryId||row.record.category;const c=categories.get(key)||{id:key,name:row.record.category||'其他',duration:0};c.duration+=row.duration;categories.set(key,c);}return {total:rows.reduce((n,r)=>n+r.duration,0),count:rows.length,rows:rows.sort((a,b)=>b.record.startedAt-a.record.startedAt),categories:[...categories.values()].sort((a,b)=>b.duration-a.duration)};}
+ return {dayKey,shiftDay,duration,summary};
+});

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, screen, powerMonitor, dialog, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, screen, powerMonitor, dialog, Notification, safeStorage, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { Store } = require('./store');
@@ -12,6 +12,9 @@ const productivity=require('./productivity');
 const {loadExtraAssets}=require('./extra-assets');
 const {taskPose,completionSteps}=require('./activity');
 const {WoodfishAction}=require('./woodfish-action');
+const {CloudSync}=require('./cloud-sync');
+const cloudConfig=require('./cloud-config.json');
+let cloud;
 app.setName('Mini Clara');
 if (process.env.CLARA_DATA_DIR) app.setPath('userData', process.env.CLARA_DATA_DIR);
 let pet, panel, quick, tray, store, timer, hitTimer, drag = null, geometry, quitting = false;
@@ -34,8 +37,8 @@ const runtimeFingerprint=()=>require('./runtime-fingerprint').runtimeFingerprint
 const startedFingerprint=runtimeFingerprint();
 const webPreferences = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true };
 function protect(w) { w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', e => e.preventDefault()); w.webContents.on('render-process-gone', (_, d) => fs.appendFileSync(path.join(store.dir, 'errors.log'), JSON.stringify(d) + '\n')); }
-function persist() { if(timer.active&&!timer.active.categoryId)timer.active.categoryId=store.data.categoryDetails?.find(c=>c.name===timer.active.category)?.id;timer.checkpoint(); store.data.active = timer.active; store.save(); }
-function state() { return { appVersion:app.getVersion(),woodfishStriking:woodfish.busy,woodfishAvailable:!!poses?.woodfish, speech:completionIndex>=0?'任务完成！辛苦啦，休息一下吧。':undefined,idleMode,actionMenu,woodfishCount,celebrating:completionIndex>=0,availablePoses:Object.keys(poses), settings: store.data.settings, categories: store.data.categories, categoryDetails:store.data.categoryDetails,lastTasks:store.data.lastTasks,completedTask:store.data.completedTask,canUndoDelete:!!undoDelete, active: timer.snapshot(), characterState: characterState(timer.active, drag ? 'dragged' : null), character, records: store.data.records, dataDir: store.dir, warning: store.warning, geometry, petLayout, visible: pet.isVisible() }; }
+function persist() { if(timer.active&&!timer.active.categoryId)timer.active.categoryId=store.data.categoryDetails?.find(c=>c.name===timer.active.category)?.id;timer.checkpoint(); store.data.active = timer.active; store.save();cloud?.schedule(); }
+function state() { return { appVersion:app.getVersion(),cloud:cloud?.status(),woodfishStriking:woodfish.busy,woodfishAvailable:!!poses?.woodfish, speech:completionIndex>=0?'任务完成！辛苦啦，休息一下吧。':undefined,idleMode,actionMenu,woodfishCount,celebrating:completionIndex>=0,availablePoses:Object.keys(poses), settings: store.data.settings, categories: store.data.categories, categoryDetails:store.data.categoryDetails,lastTasks:store.data.lastTasks,completedTask:store.data.completedTask,canUndoDelete:!!undoDelete, active: timer.snapshot(), characterState: characterState(timer.active, drag ? 'dragged' : null), character, records: store.data.records, dataDir: store.dir, warning: store.warning, geometry, petLayout, visible: pet.isVisible() }; }
 function updateBubblePosition(){if(!petLayout||!pet)return;const b=pet.getBounds(),c=petLayout.character;const area=screen.getDisplayNearestPoint({x:Math.round(b.x+c.x+c.width/2),y:Math.round(b.y+c.y+c.height/2)}).workArea;petLayout.bubble=positionBubble(petLayout,b,area,actionMenu||idleMode==='woodfish'&&!timer.active?112:timer.active&&store.data.settings.bubble?112:52);
  if(actionMenu||idleMode==='woodfish'&&!timer.active){const r=petLayout.bubble;const left=c.x-r.width-10;const x=b.x+left>=area.x+4?left:c.x+c.width+10;r.x=Math.round(Math.max(area.x+4-b.x,Math.min(x,area.x+area.width-4-b.x-r.width)));r.y=Math.round(Math.max(area.y+4-b.y,Math.min(c.y+c.height/2-r.height/2,area.y+area.height-4-b.y-r.height)));}}
 function refreshShape() {
@@ -130,6 +133,7 @@ else {
    const preload=all.map(f=>'../../'+f.file);for(const pose of Object.values(poses))pose.character.preload=[...(pose.character.preload||[]),...preload];
    for(const f of all)poses[f.name]={alpha:f.alpha,geometry:g,character:{pose:f.name,open:'../../'+f.file,blinkAvailable:false,preload}};
   }
+  cloud=new CloudSync({store,config:cloudConfig,safeStorage,onChange:()=>{if(pet&&!pet.isDestroyed())broadcast();},snapshot:()=>timer.snapshot()});
   pet = new BrowserWindow({ width:300,height:472,transparent:true,frame:false,resizable:false,maximizable:false,fullscreenable:false,skipTaskbar:true,alwaysOnTop:true,show:false,hasShadow:false,webPreferences });
   protect(pet); pet.setMenu(null); layout(); pet.loadFile(path.join(__dirname,'ui/pet.html'));
   pet.once('ready-to-show', () => { pet.showInactive(); pet.setAlwaysOnTop(!!store.data.settings.top, store.data.settings.top ? 'screen-saver' : 'normal'); broadcast(); });
@@ -149,17 +153,23 @@ else {
   screen.on('display-removed', () => { layout(true); persist(); });
   setInterval(() => { if(timer.active?.status==='running'){persist();broadcast();} },1000*15);
   setInterval(() => { if(timer.active?.targetMs&&timer.active.status==='running'&&timer.elapsed()>=timer.active.targetMs){finish();setSpeechDuration(6000);pet.webContents.send('state',{...state(),speech:'任务完成！要不要休息一下？'});if(Notification.isSupported())new Notification({title:'Mini Clara',body:'专注计时已完成'}).show();}},1000);
+  if(!process.env.CLARA_SMOKE){cloud.schedule();setInterval(()=>cloud.schedule(),60000);}
   if(process.env.CLARA_SMOKE) openPanel();
  }).catch(error => { dialog.showErrorBox('Mini Clara 启动失败',error.stack); app.quit(); });
 }
 let speechUntil=Date.now()+6000;
 ipcMain.handle('clara', async (event, action, p) => {
  if (![pet?.webContents,panel?.webContents,quick?.webContents].includes(event.sender)) throw Error('未授权窗口');
- const panelOnly=['settings','delete','record-undo','export','manual','record-edit','category-save','category-move']; if(panelOnly.includes(action)&&event.sender!==panel?.webContents) throw Error('请从管理窗口操作');
+ const panelOnly=['cloud-signin','cloud-signout','cloud-sync','cloud-resolve','cloud-open','settings','delete','record-undo','export','manual','record-edit','category-save','category-move']; if(panelOnly.includes(action)&&event.sender!==panel?.webContents) throw Error('请从管理窗口操作');
  if(['start','break-start','repeat','completion-dismiss'].includes(action)&&![panel?.webContents,quick?.webContents].includes(event.sender))throw Error('请从计时面板操作');
  try {
   switch(action){
    case 'get': return state();
+   case 'cloud-signin': await cloud.signIn(p?.email,p?.password);break;
+   case 'cloud-signout': await cloud.signOut();break;
+   case 'cloud-sync': await cloud.sync({enable:p?.confirmUpload===true});break;
+   case 'cloud-resolve': await cloud.resolve(p?.key,p?.choice);break;
+   case 'cloud-open': await shell.openExternal(cloudConfig.webUrl);break;
    case 'panel': openPanel(); break;
    case 'quick': openQuick();break;
    case 'completion-dismiss': store.data.completedTask=null;persist();break;
@@ -203,5 +213,5 @@ ipcMain.handle('clara', async (event, action, p) => {
   broadcast();return {ok:true};
  }catch(error){return {error:error.message};}
 });
-app.on('before-quit', () => { quitting=true;stopWoodfish();stopCompletion();clearInterval(hitTimer);if(timer&&store){timer.pause('exit');if(pet&&!pet.isDestroyed())syncPose();persist();} });
+app.on('before-quit', () => { quitting=true;cloud?.close();stopWoodfish();stopCompletion();clearInterval(hitTimer);if(timer&&store){timer.pause('exit');if(pet&&!pet.isDestroyed())syncPose();persist();} });
 app.on('window-all-closed', () => {});
