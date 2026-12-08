@@ -5,7 +5,7 @@ const categories = ['专业课学习','英语学习','编程开发','Vibe Coding
 class Store {
   constructor(dir) {
     this.dir = dir; fs.mkdirSync(dir, { recursive: true }); this.warning = '';
-    this.data = { schemaVersion: 1, deviceId: randomUUID(), settings: { height: 200, top: true, locked: false, animation: true, bubble: true }, categories, active: null, records: [] };
+    this.data = { schemaVersion: 1, deviceId: randomUUID(), settings: { height: 200, top: true, locked: false, animation: true, bubble: true, openAtLogin: true, movementEnabled: true }, categories, active: null, records: [] };
     const p = path.join(dir, 'data.json');
     if (fs.existsSync(p)) {
       try { this.load(p); } catch {

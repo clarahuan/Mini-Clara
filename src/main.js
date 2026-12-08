@@ -13,6 +13,9 @@ const {loadExtraAssets}=require('./extra-assets');
 const {taskPose,completionSteps}=require('./activity');
 const {WoodfishAction}=require('./woodfish-action');
 const {CloudSync}=require('./cloud-sync');
+const {MovementClock}=require('./movement-clock');
+const {StartupManager}=require('./startup');
+let movement,startup,startupStatus,movementWindow,movementPreview=false,movementWanted=false,systemUnavailable=false;
 const cloudConfig=require('./cloud-config.json');
 let cloud;
 app.setName('Mini Clara');
@@ -37,8 +40,8 @@ const runtimeFingerprint=()=>require('./runtime-fingerprint').runtimeFingerprint
 const startedFingerprint=runtimeFingerprint();
 const webPreferences = { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true };
 function protect(w) { w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', e => e.preventDefault()); w.webContents.on('render-process-gone', (_, d) => fs.appendFileSync(path.join(store.dir, 'errors.log'), JSON.stringify(d) + '\n')); }
-function persist() { if(timer.active&&!timer.active.categoryId)timer.active.categoryId=store.data.categoryDetails?.find(c=>c.name===timer.active.category)?.id;timer.checkpoint(); store.data.active = timer.active; store.save();cloud?.schedule(); }
-function state() { return { appVersion:app.getVersion(),cloud:cloud?.status(),woodfishStriking:woodfish.busy,woodfishAvailable:!!poses?.woodfish, speech:completionIndex>=0?'任务完成！辛苦啦，休息一下吧。':undefined,idleMode,actionMenu,woodfishCount,celebrating:completionIndex>=0,availablePoses:Object.keys(poses), settings: store.data.settings, categories: store.data.categories, categoryDetails:store.data.categoryDetails,lastTasks:store.data.lastTasks,completedTask:store.data.completedTask,canUndoDelete:!!undoDelete, active: timer.snapshot(), characterState: characterState(timer.active, drag ? 'dragged' : null), character, records: store.data.records, dataDir: store.dir, warning: store.warning, geometry, petLayout, visible: pet.isVisible() }; }
+function persist() { movement?.observe(timer.snapshot(),store.data.settings.movementEnabled);if(timer.active&&!timer.active.categoryId)timer.active.categoryId=store.data.categoryDetails?.find(c=>c.name===timer.active.category)?.id;timer.checkpoint(); store.data.active = timer.active; store.save();cloud?.schedule(); }
+function state() { return { appVersion:app.getVersion(),movement:movement?.status(),movementPreview,startup:startupStatus,cloud:cloud?.status(),woodfishStriking:woodfish.busy,woodfishAvailable:!!poses?.woodfish, speech:completionIndex>=0?'任务完成！辛苦啦，休息一下吧。':undefined,idleMode,actionMenu,woodfishCount,celebrating:completionIndex>=0,availablePoses:Object.keys(poses), settings: store.data.settings, categories: store.data.categories, categoryDetails:store.data.categoryDetails,lastTasks:store.data.lastTasks,completedTask:store.data.completedTask,canUndoDelete:!!undoDelete, active: timer.snapshot(), characterState: characterState(timer.active, drag ? 'dragged' : null), character, records: store.data.records, dataDir: store.dir, warning: store.warning, geometry, petLayout, visible: pet.isVisible() }; }
 function updateBubblePosition(){if(!petLayout||!pet)return;const b=pet.getBounds(),c=petLayout.character;const area=screen.getDisplayNearestPoint({x:Math.round(b.x+c.x+c.width/2),y:Math.round(b.y+c.y+c.height/2)}).workArea;petLayout.bubble=positionBubble(petLayout,b,area,actionMenu||idleMode==='woodfish'&&!timer.active?112:timer.active&&store.data.settings.bubble?112:52);
  if(actionMenu||idleMode==='woodfish'&&!timer.active){const r=petLayout.bubble;const left=c.x-r.width-10;const x=b.x+left>=area.x+4?left:c.x+c.width+10;r.x=Math.round(Math.max(area.x+4-b.x,Math.min(x,area.x+area.width-4-b.x-r.width)));r.y=Math.round(Math.max(area.y+4-b.y,Math.min(c.y+c.height/2-r.height/2,area.y+area.height-4-b.y-r.height)));}}
 function refreshShape() {
@@ -58,7 +61,7 @@ function syncPose(){
  applyingLayout=true;try{pet.setBounds({...pos,width:petLayout.width,height:petLayout.height});}finally{applyingLayout=false;}
  Object.assign(store.data.settings,pos);shapeKey='';return true;
 }
-function broadcast() { const previousPose=currentPose;if(syncPose()&&completionIndex<0&&!(previousPose.startsWith('woodfish')&&currentPose.startsWith('woodfish')))persist();refreshShape();for (const w of [pet, panel,quick]) if (w && !w.isDestroyed()) w.webContents.send('state', state()); }
+function broadcast() { const previousPose=currentPose;if(syncPose()&&completionIndex<0&&!(previousPose.startsWith('woodfish')&&currentPose.startsWith('woodfish')))persist();refreshShape();for (const w of [pet, panel,quick,movementWindow]) if (w && !w.isDestroyed()) w.webContents.send('state', state()); }
 function openQuick(){if(quick&&!quick.isDestroyed()){quick.show();quick.focus();return;}quick=new BrowserWindow({width:450,height:650,minWidth:400,minHeight:500,title:'Mini Clara · 快捷计时',backgroundColor:'#f6f3ec',autoHideMenuBar:true,webPreferences});protect(quick);quick.loadFile(path.join(__dirname,'ui/panel.html'),{query:{quick:'1'}});quick.on('closed',()=>quick=null);}
 function clamp(x,y){const c=petLayout.character;const a=screen.getDisplayNearestPoint({x:Math.round(x+c.x+c.width/2),y:Math.round(y+c.y+c.height/2)}).workArea;return constrainPosition({x,y},a,c);}
 function layout(reset = false) {
@@ -77,12 +80,36 @@ function openPanel() {
   protect(panel); panel.loadFile(path.join(__dirname, 'ui/panel.html')); panel.on('closed', () => { panel = null; });
 }
 function toggle() { if (pet.isVisible()) pet.hide(); else pet.showInactive(); broadcast(); }
+function hideMovement(){movementWanted=false;if(movementWindow&&!movementWindow.isDestroyed())movementWindow.hide();}
+function openMovement(preview=false){
+ if(quitting||systemUnavailable)return;
+ if(movementWindow?.isVisible()&&!movementPreview&&!preview)return;
+ movementPreview=preview;movementWanted=true;
+ const show=()=>{if(!movementWanted||quitting||systemUnavailable)return;movementWindow.show();movementWindow.setAlwaysOnTop(true,'screen-saver');movementWindow.moveTop();movementWindow.focus();broadcast();};
+ if(movementWindow&&!movementWindow.isDestroyed()){show();return;}
+ const area=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,width=Math.min(480,area.width-24),height=Math.min(480,area.height-24);
+ movementWindow=new BrowserWindow({width,height,x:Math.round(area.x+(area.width-width)/2),y:Math.round(area.y+(area.height-height)/2),frame:false,resizable:false,maximizable:false,minimizable:false,fullscreenable:false,show:false,alwaysOnTop:true,title:'Mini Clara · 活动提醒',backgroundColor:'#f5f7f0',webPreferences});
+ protect(movementWindow);movementWindow.setMenu(null);movementWindow.loadFile(path.join(__dirname,'ui/movement.html'));movementWindow.once('ready-to-show',show);
+ movementWindow.on('close',event=>{if(!quitting){event.preventDefault();resolveMovement({snooze:true});}});
+ movementWindow.on('closed',()=>{movementWindow=null;});
+}
+function resolveMovement({pause=false,snooze=false}={}){
+ const preview=movementPreview;hideMovement();movementPreview=false;
+ if(!preview){if(snooze)movement.snooze(timer.snapshot());else{if(pause)timer.pause('movement-break');movement.reset(timer.snapshot());}persist();}
+ broadcast();
+}
+function checkMovement(allowIdle=false){
+ if(!movement||!store)return;movement.observe(timer.snapshot(),store.data.settings.movementEnabled);
+ if(!store.data.settings.movementEnabled){if(!movementPreview)hideMovement();return;}
+ if(movement.state.pending&&(timer.active?.status==='running'||allowIdle)&&!systemUnavailable)openMovement(false);
+}
 function moveDrag() { if(!drag)return;const p=screen.getCursorScreenPoint();const pos=clamp(drag.bounds.x+p.x-drag.point.x,drag.bounds.y+p.y-drag.point.y);pet.setPosition(pos.x,pos.y);const old=JSON.stringify(petLayout.bubble);refreshShape();if(old!==JSON.stringify(petLayout.bubble))broadcast(); }
-function finish() { if (!timer.active) return; const r = timer.finish(); r.deviceId = store.data.deviceId;r.categoryId=store.data.categoryDetails.find(c=>c.name===r.category)?.id;const task={name:r.name,category:r.category,mode:r.mode,minutes:r.targetMs?r.targetMs/60000:25};if(r.categoryId!==store.data.restCategoryId)store.data.focusTask=task;store.data.completedTask=r.categoryId===store.data.restCategoryId?(store.data.focusTask||task):task;store.data.records.unshift(r); persist();actionMenu=false;idleMode='standing';setSpeechDuration(6500);playCompletion();broadcast();if(!process.env.CLARA_SMOKE)setTimeout(()=>{if(!timer.active)openQuick();},completionIndex>=0?completionSteps.reduce((sum,step)=>sum+step[1],0)+100:0); }
+function finish() { if (!timer.active) return; movement?.observe(timer.snapshot(),store.data.settings.movementEnabled);const r = timer.finish(); r.deviceId = store.data.deviceId;r.categoryId=store.data.categoryDetails.find(c=>c.name===r.category)?.id;const task={name:r.name,category:r.category,mode:r.mode,minutes:r.targetMs?r.targetMs/60000:25};if(r.categoryId!==store.data.restCategoryId)store.data.focusTask=task;store.data.completedTask=r.categoryId===store.data.restCategoryId?(store.data.focusTask||task):task;store.data.records.unshift(r); persist();actionMenu=false;idleMode='standing';setSpeechDuration(6500);playCompletion();broadcast();checkMovement(true);if(!process.env.CLARA_SMOKE)setTimeout(()=>{if(!timer.active)openQuick();},completionIndex>=0?completionSteps.reduce((sum,step)=>sum+step[1],0)+100:0); }
 function menu() { return Menu.buildFromTemplate([
   {label:'Mini Clara v'+app.getVersion(),enabled:false},
   {type:'separator'},
   { label: '打开时间手账 / 设置', click: openPanel },
+  {label:'预览活动提醒',click:()=>openMovement(true)},
   { label:'快速开始计时',enabled:!timer.active,click:openQuick },
   { label:'再次开始上次任务',enabled:!timer.active&&!!store.data.lastTasks?.length,click:()=>{const p=store.data.lastTasks[0];timer.start(p);productivity.rememberTask(store.data,p);persist();broadcast();} },
   { label: timer.active?.status === 'running' ? '暂停计时' : '继续计时', enabled: !!timer.active, click: () => { timer.active.status === 'running' ? timer.pause() : timer.resume(); persist(); broadcast(); } },
@@ -103,8 +130,9 @@ function alphaGeometry(image) {
 }
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
- app.on('second-instance', () => {
+ app.on('second-instance', (_event,argv) => {
   if(runtimeFingerprint()!==startedFingerprint&&!timer?.active){app.relaunch();app.quit();return;}
+  if(argv.includes('--startup')){pet?.showInactive();return;}
   pet?.showInactive();openPanel();
  });
  app.whenReady().then(() => {
@@ -112,6 +140,10 @@ else {
   productivity.migrate(store.data);
   store.save();
   timer = new Timer(store.data.active);
+  movement=new MovementClock(store.data.movement);store.data.movement=movement.state;
+  startup=new StartupManager({app,root,executable:process.execPath,skip:!!process.env.CLARA_SMOKE||!!process.env.CLARA_DATA_DIR});
+  try{startupStatus=startup.read();if(!startupStatus.skipped&&startupStatus.enabled!==store.data.settings.openAtLogin)startupStatus=startup.apply(store.data.settings.openAtLogin);}catch{startupStatus=startup.read();}
+  store.save();
   const loaded=loadCharacterAssets(root,nativeImage);const image=loaded.image;character=loaded.character;
   const alpha = alphaGeometry(image); shapeAlpha=alpha;geometry = { ...alpha }; delete geometry.bitmap;
   poses={standing:{alpha,geometry,character}};
@@ -148,23 +180,35 @@ else {
   // Native shape lets Windows route transparent-region clicks immediately.
   // No idle cursor polling; cursor tracking runs only during an active drag.
   setSpeechDuration(5000);
-  for(const event of ['suspend','lock-screen']) powerMonitor.on(event, () => { stopWoodfish();timer.pause(event); persist(); broadcast(); });
+  for(const event of ['suspend','lock-screen']) powerMonitor.on(event, () => { systemUnavailable=true;hideMovement();stopWoodfish();timer.pause(event); persist(); broadcast(); });
+  for(const event of ['resume','unlock-screen'])powerMonitor.on(event,()=>{systemUnavailable=false;});
   screen.on('display-metrics-changed', () => { layout(); persist(); });
   screen.on('display-removed', () => { layout(true); persist(); });
   setInterval(() => { if(timer.active?.status==='running'){persist();broadcast();} },1000*15);
-  setInterval(() => { if(timer.active?.targetMs&&timer.active.status==='running'&&timer.elapsed()>=timer.active.targetMs){finish();setSpeechDuration(6000);pet.webContents.send('state',{...state(),speech:'任务完成！要不要休息一下？'});if(Notification.isSupported())new Notification({title:'Mini Clara',body:'专注计时已完成'}).show();}},1000);
+  setInterval(() => { checkMovement();if(timer.active?.targetMs&&timer.active.status==='running'&&timer.elapsed()>=timer.active.targetMs){finish();setSpeechDuration(6000);pet.webContents.send('state',{...state(),speech:'任务完成！要不要休息一下？'});if(Notification.isSupported())new Notification({title:'Mini Clara',body:'专注计时已完成'}).show();}},1000);
   if(!process.env.CLARA_SMOKE){cloud.schedule();setInterval(()=>cloud.schedule(),60000);}
   if(process.env.CLARA_SMOKE) openPanel();
  }).catch(error => { dialog.showErrorBox('Mini Clara 启动失败',error.stack); app.quit(); });
 }
 let speechUntil=Date.now()+6000;
 ipcMain.handle('clara', async (event, action, p) => {
- if (![pet?.webContents,panel?.webContents,quick?.webContents].includes(event.sender)) throw Error('未授权窗口');
- const panelOnly=['cloud-signin','cloud-signout','cloud-sync','cloud-resolve','cloud-open','settings','delete','record-undo','export','manual','record-edit','category-save','category-move']; if(panelOnly.includes(action)&&event.sender!==panel?.webContents) throw Error('请从管理窗口操作');
+ if (![pet?.webContents,panel?.webContents,quick?.webContents,movementWindow?.webContents].includes(event.sender)) throw Error('未授权窗口');
+ if(event.sender===movementWindow?.webContents&&!['get','movement-ack','movement-snooze'].includes(action))throw Error('提醒窗口不能操作其他功能');
+ if(['movement-ack','movement-snooze'].includes(action)&&event.sender!==movementWindow?.webContents)throw Error('请从活动提醒窗口操作');
+ const panelOnly=['wellbeing-settings','movement-preview','cloud-signin','cloud-signout','cloud-sync','cloud-resolve','cloud-open','settings','delete','record-undo','export','manual','record-edit','category-save','category-move']; if(panelOnly.includes(action)&&event.sender!==panel?.webContents) throw Error('请从管理窗口操作');
  if(['start','break-start','repeat','completion-dismiss'].includes(action)&&![panel?.webContents,quick?.webContents].includes(event.sender))throw Error('请从计时面板操作');
  try {
   switch(action){
    case 'get': return state();
+   case 'movement-preview': openMovement(true);break;
+   case 'movement-ack': resolveMovement({pause:p?.pause===true});break;
+   case 'movement-snooze': resolveMovement({snooze:true});break;
+   case 'wellbeing-settings': {
+    if(!p||typeof p.openAtLogin!=='boolean'||typeof p.movementEnabled!=='boolean')throw Error('设置无效');
+    startupStatus=startup.apply(p.openAtLogin);store.data.settings.openAtLogin=p.openAtLogin;
+    if(store.data.settings.movementEnabled!==p.movementEnabled){movement.reset(timer.snapshot());hideMovement();}
+    store.data.settings.movementEnabled=p.movementEnabled;persist();break;
+   }
    case 'cloud-signin': await cloud.signIn(p?.email,p?.password);break;
    case 'cloud-signout': await cloud.signOut();break;
    case 'cloud-sync': await cloud.sync({enable:p?.confirmUpload===true});break;
@@ -213,5 +257,5 @@ ipcMain.handle('clara', async (event, action, p) => {
   broadcast();return {ok:true};
  }catch(error){return {error:error.message};}
 });
-app.on('before-quit', () => { quitting=true;cloud?.close();stopWoodfish();stopCompletion();clearInterval(hitTimer);if(timer&&store){timer.pause('exit');if(pet&&!pet.isDestroyed())syncPose();persist();} });
+app.on('before-quit', () => { quitting=true;movementWanted=false;if(movementWindow&&!movementWindow.isDestroyed())movementWindow.destroy();cloud?.close();stopWoodfish();stopCompletion();clearInterval(hitTimer);if(timer&&store){timer.pause('exit');if(pet&&!pet.isDestroyed())syncPose();persist();} });
 app.on('window-all-closed', () => {});

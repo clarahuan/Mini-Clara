@@ -1,0 +1,10 @@
+(()=>{
+ const $=id=>document.getElementById(id),section=document.createElement('div');section.className='card';section.innerHTML=`<h2>开机启动与活动提醒</h2><form id="wellbeing-form"><label class="check"><input name="openAtLogin" type="checkbox">登录 Windows 后自动启动 Mini Clara</label><p id="startup-status" class="note"></p><label class="check"><input name="movementEnabled" type="checkbox">计时累计每 40 分钟，置顶提醒我活动</label><p class="note">正向、倒计时都适用，跨任务累计；暂停、锁屏、休眠不累计。隐藏人物仍会提醒。弹窗不会自行暂停任务。</p><p id="movement-progress" class="note"></p><div class="actions"><button type="submit" class="primary">保存陪伴设置</button><button type="button" id="movement-preview">预览活动提醒</button></div><p id="wellbeing-message" role="status"></p></form>`;
+ const settings=$('settings');settings.insertBefore(section,settings.firstChild);
+ function update(s){const f=$('wellbeing-form').elements;if(!document.activeElement?.closest('#wellbeing-form')){f.openAtLogin.checked=s.settings.openAtLogin;f.movementEnabled.checked=s.settings.movementEnabled;}
+  f.openAtLogin.disabled=!s.startup?.supported;$('startup-status').textContent=s.startup?.skipped?'测试实例不修改系统启动项。':s.startup?.error||(!s.startup?.supported?'当前平台不支持。':s.startup.enabled?(s.startup.willLaunch===false?'启动项已登记，但 Windows 启动应用中可能被禁用。':'已开启，开机登录后直接显示桌宠，不需要终端。'):'未开启开机启动。');
+  const m=s.movement;$('movement-progress').textContent=!s.settings.movementEnabled?'活动提醒已关闭。':m?`本轮已累计 ${Math.floor(m.elapsedMs/60000)} 分钟${m.pending?'，等待活动提醒处理。':`，再计时约 ${Math.ceil(m.nextInMs/60000)} 分钟提醒。`}`:'';
+ }
+ $('wellbeing-form').onsubmit=async e=>{e.preventDefault();const f=e.target.elements,result=await window.clara.call('wellbeing-settings',{openAtLogin:f.openAtLogin.checked,movementEnabled:f.movementEnabled.checked});$('wellbeing-message').textContent=result?.error||'已保存';document.activeElement?.blur();update(await window.clara.call('get'));};
+ $('movement-preview').onclick=async()=>{const result=await window.clara.call('movement-preview');$('wellbeing-message').textContent=result?.error||'预览已打开，不会改变当前计时。';};window.clara.on(update);window.clara.call('get').then(update);
+})();

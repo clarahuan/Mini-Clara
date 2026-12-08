@@ -1,0 +1,6 @@
+class StartupManager{
+ constructor({app,root,executable,skip=false,platform=process.platform}){Object.assign(this,{app,skip,platform});this.options={path:`"${executable}"`,args:[root,'--startup']};this.error='';}
+ read(){if(this.skip)return {supported:this.platform==='win32',enabled:false,skipped:true,error:''};if(this.platform!=='win32')return {supported:false,enabled:false,error:'当前仅支持 Windows 登录后启动'};try{const info=this.app.getLoginItemSettings(this.options);const item=info.launchItems?.find(i=>i.name==='Mini Clara'&&i.scope==='user'&&JSON.stringify(i.args)===JSON.stringify(this.options.args.filter(arg=>!arg.startsWith('--'))));return {supported:true,enabled:Array.isArray(info.launchItems)?!!item:!!info.openAtLogin,willLaunch:Array.isArray(info.launchItems)?!!item?.enabled:!!info.executableWillLaunchAtLogin,error:this.error};}catch(error){return {supported:true,enabled:false,error:error.message};}}
+ apply(enabled){if(this.skip||this.platform!=='win32')return this.read();try{this.app.setLoginItemSettings({...this.options,name:'Mini Clara',openAtLogin:!!enabled});this.error='';const status=this.read();if(status.enabled!==!!enabled)throw Error('Windows 未接受启动设置，请在系统启动应用中检查 Mini Clara');return status;}catch(error){this.error=error.message;throw error;}}
+}
+module.exports={StartupManager};
