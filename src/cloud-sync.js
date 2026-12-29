@@ -11,7 +11,7 @@ class CloudSync{
   try{if(safeStorage?.isEncryptionAvailable()&&fs.existsSync(this.sessionFile))this.api.session=JSON.parse(safeStorage.decryptString(fs.readFileSync(this.sessionFile)));}catch{this.error='登录凭证无法读取，请重新登录';}
  }
  account(){const id=this.api.session?.user?.id;if(!id)return null;return this.meta.accounts[id]??=( {enabled:false,items:{records:{},categories:{}},conflicts:{},since:null,lastSyncedAt:null});}
- status(){const a=this.account();return {connected:!!a,email:this.api.session?.user?.email||'',enabled:!!a?.enabled,busy:this.busy,error:this.error,lastSyncedAt:a?.lastSyncedAt||null,conflicts:Object.entries(a?.conflicts||{}).map(([key,c])=>({key,name:c.local?.name||c.remote?.data?.name||c.id,kind:c.kind})),persistentSession:!!this.safeStorage?.isEncryptionAvailable(),webUrl:this.config.webUrl};}
+ status(){const a=this.account();const counts={};for(const kind of ["records","categories"]){const local=this.list(kind),items=a?.items[kind]||{};let pending=0,synced=0,deletions=0;for(const item of local){if(items[item.id]?.hash===hash(item))synced++;else pending++;}for(const [id,base]of Object.entries(items))if(!base.deleted&&!local.some(r=>r.id===id))deletions++;counts[kind]={local:local.length,pending,synced,deletions};}return {counts,connected:!!a,email:this.api.session?.user?.email||'',enabled:!!a?.enabled,busy:this.busy,error:this.error,lastSyncedAt:a?.lastSyncedAt||null,conflicts:Object.entries(a?.conflicts||{}).map(([key,c])=>({key,name:c.local?.name||c.remote?.data?.name||c.id,kind:c.kind})),persistentSession:!!this.safeStorage?.isEncryptionAvailable(),webUrl:this.config.webUrl};}
  save(){const tmp=this.metaFile+'.tmp';fs.writeFileSync(tmp,JSON.stringify(this.meta));fs.renameSync(tmp,this.metaFile);this.saveSession();}
  saveSession(){if(this.api.session&&this.safeStorage?.isEncryptionAvailable())fs.writeFileSync(this.sessionFile,this.safeStorage.encryptString(JSON.stringify(this.api.session)));}
  async signIn(email,password){if(this.busy)throw Error('同步中，请稍后再登录');if(typeof email!=='string'||typeof password!=='string'||email.length>254||password.length>512)throw Error('登录信息无效');await this.api.signIn(email.trim(),password);this.error='';this.account();this.save();this.onChange();}
@@ -22,7 +22,8 @@ class CloudSync{
  mark(a,kind,row){a.items[kind][row.id]={revision:row.revision,hash:row.data.deletedAt?null:hash(row.data),deleted:!!row.data.deletedAt};}
  async pullKind(a,kind){
   const rows=await this.api.rows(kind,a.since);let changed=false;
-  for(const row of rows){if(!valid(kind,row.data)||row.data.id!==row.id)throw Error('云端数据格式无效');const base=a.items[kind][row.id],local=this.list(kind).find(r=>r.id===row.id),lh=local?hash(local):null,rh=row.data.deletedAt?null:hash(row.data),key=kind+':'+row.id;
+  for(const row of rows)if(!valid(kind,row.data)||row.data.id!==row.id)throw Error('云端数据格式无效，已保留本机数据');
+  for(const row of rows){const base=a.items[kind][row.id],local=this.list(kind).find(r=>r.id===row.id),lh=local?hash(local):null,rh=row.data.deletedAt?null:hash(row.data),key=kind+':'+row.id;
    if(base&&row.revision===base.revision&&lh!==rh)continue;
    if(lh===rh||(!base&&!local)||(base&&lh===base.hash)){
     if(lh!==rh){this.applyRemote(kind,row);changed=true;}this.mark(a,kind,row);delete a.conflicts[key];
