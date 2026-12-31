@@ -73,6 +73,7 @@ grant execute on function public.mini_clara_push_config(text,text),public.mini_c
 create or replace function clara_private.dispatch_due() returns void language plpgsql security definer set search_path='' as $$
 declare ticket uuid;
 begin
+ delete from cron.job_run_details where jobid in(select jobid from cron.job where jobname='mini-clara-mobile-reminders') and end_time<now()-interval '7 days';
  delete from clara_private.dispatch_tokens where expires_at<now();
  if exists(select 1 from public.mini_clara_reminders r join public.mini_clara_push_subscriptions s using(owner_id,device_id) where r.activity_at<=now() or r.finish_at<=now()) then
  ticket:=gen_random_uuid();insert into clara_private.dispatch_tokens values(ticket,now()+interval '2 minutes');
