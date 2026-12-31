@@ -1,0 +1,33 @@
+name: Publish mobile timer
+on:
+  push:
+    branches: [main]
+    paths: ['mobile-web/**', 'shared/**', 'src/cloud-config.json', 'scripts/build-mobile-pages.cjs', '.github/workflows/pages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/mobile-timer.test.js tests/cloud-api.test.js tests/journal-stats.test.js
+      - run: node scripts/build-mobile-pages.cjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: output/github-pages
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

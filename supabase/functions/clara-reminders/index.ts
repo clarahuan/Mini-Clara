@@ -1,12 +1,15 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.89.0';
 import webpush from 'npm:web-push@3.6.7';
 const site='https://mini-clara-journal.amicabledish5.chatgpt.site';
-const cors={'Access-Control-Allow-Origin':site,'Access-Control-Allow-Headers':'authorization,apikey,content-type','Access-Control-Allow-Methods':'POST,OPTIONS','Cache-Control':'no-store'};
-const response=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,'Content-Type':'application/json'}});
+const cors={'Access-Control-Allow-Headers':'authorization,apikey,content-type','Access-Control-Allow-Methods':'POST,OPTIONS','Cache-Control':'no-store'};
+const allowedOrigins=new Set([site,'https://clarahuan.github.io']);
 function allowedEndpoint(subscription:any){try{const u=new URL(subscription.endpoint);return u.protocol==='https:'&&(u.hostname==='web.push.apple.com'||u.hostname.endsWith('.push.apple.com')||u.hostname==='fcm.googleapis.com'||u.hostname==='updates.push.services.mozilla.com');}catch{return false;}}
 async function vapid(db:any){const read=await db.rpc('mini_clara_push_config');if(read.error)throw read.error;if(read.data)return read.data;const keys=webpush.generateVAPIDKeys(),result=await db.rpc('mini_clara_push_config',{p_public:keys.publicKey,p_private:keys.privateKey});if(result.error)throw result.error;return result.data;}
 Deno.serve(async(request:Request)=>{
- if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
+ const origin=request.headers.get('Origin'),headers={...cors,...(origin&&allowedOrigins.has(origin)?{'Access-Control-Allow-Origin':origin}:{}),'Vary':'Origin'};
+ const response=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...headers,'Content-Type':'application/json'}});
+ if(origin&&!allowedOrigins.has(origin))return response({message:'Origin not allowed'},403);
+ if(request.method==='OPTIONS')return new Response(null,{status:204,headers});
  if(request.method!=='POST')return response({message:'Method not allowed'},405);
  const db=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
  try{
